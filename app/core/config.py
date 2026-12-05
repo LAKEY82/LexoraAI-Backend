@@ -28,9 +28,14 @@ class Settings(BaseSettings):
     SUPABASE_BUCKET: str
 
     # LLM providers
+    # OpenRouter decisions (decision_service.py)
     OPENROUTER_API_KEY: str = ""
     OPENROUTER_MODEL: str = "perplexity/pplx-decider-v1.3:free"
     OPENROUTER_DECISIONS_URL: str = "https://openrouter.ai/api/alpha/decisions"
+
+    # OpenRouter chat (openrouter_service.py)
+    OPENROUTER_CHAT_API_KEY: str = ""
+    OPENROUTER_CHAT_MODEL: str = "google/gemma-4-26b-a4b-it:free"
     GEMINI_API_KEY: str = ""
     GROQ_API_KEY: str = ""
     LLM_TIMEOUT_SECONDS: float = 60.0
