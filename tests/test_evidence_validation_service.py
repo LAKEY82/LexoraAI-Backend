@@ -1,0 +1,160 @@
+
+from app.services.evidence_validation_service import (
+    verify_evidence_against_chunks,
+    collect_contract_evidence
+)
+
+
+SAMPLE_CHUNKS = [
+    {
+        "chunk_index": 0,
+        "source_location": "page_1",
+        "page_number": 1,
+        "text": (
+            "This agreement is made between ABC Company "
+            "and XYZ Company."
+        )
+    },
+    {
+        "chunk_index": 1,
+        "source_location": "page_2",
+        "page_number": 2,
+        "text": (
+            "The tenant shall pay monthly rent of "
+            "LKR 150,000 on or before the fifth day."
+        )
+    },
+    {
+        "chunk_index": 2,
+        "source_location": "page_3",
+        "page_number": 3,
+        "text": (
+            "The agreement may be terminated by either "
+            "party with thirty days written notice."
+        )
+    }
+]
+
+
+def test_exact_evidence_match():
+    result = verify_evidence_against_chunks(
+        source_quote="The tenant shall pay monthly rent of LKR 150,000",
+        source_location="page_2",
+        chunks=SAMPLE_CHUNKS
+    )
+
+    assert result["status"] == "verified"
+    assert result["matched_chunk_indexes"] == [1]
+
+
+def test_normalized_evidence_match():
+    result = verify_evidence_against_chunks(
+        source_quote=(
+            "The tenant shall pay monthly rent of "
+            "LKR 150,000"
+        ),
+        source_location="page_2",
+        chunks=[
+            {
+                "chunk_index": 0,
+                "source_location": "page_2",
+                "page_number": 2,
+                "text": (
+                    "The tenant shall pay monthly rent of "
+                    "\n LKR 150,000"
+                )
+            }
+        ]
+    )
+
+    assert result["status"] == "normalized_match"
+
+
+def test_evidence_not_found():
+    result = verify_evidence_against_chunks(
+        source_quote="The landlord must pay LKR 500,000",
+        source_location="page_2",
+        chunks=SAMPLE_CHUNKS
+    )
+
+    assert result["status"] == "not_found"
+
+
+def test_invalid_source_location():
+    result = verify_evidence_against_chunks(
+        source_quote="This agreement is made between ABC Company",
+        source_location="page_9",
+        chunks=SAMPLE_CHUNKS
+    )
+
+    assert result["status"] == "invalid_location"
+
+
+def test_quote_found_at_wrong_location():
+    result = verify_evidence_against_chunks(
+        source_quote="The tenant shall pay monthly rent of LKR 150,000",
+        source_location="page_1",
+        chunks=SAMPLE_CHUNKS
+    )
+
+    assert result["status"] == "invalid_location"
+    assert result["matched_source_locations"] == ["page_2"]
+
+
+def test_ambiguous_evidence():
+    chunks = [
+        {
+            "chunk_index": 0,
+            "source_location": "page_1",
+            "page_number": 1,
+            "text": "The agreement is valid for twelve months."
+        },
+        {
+            "chunk_index": 1,
+            "source_location": "page_1",
+            "page_number": 1,
+            "text": "The agreement is valid for twelve months."
+        }
+    ]
+
+    result = verify_evidence_against_chunks(
+        source_quote="The agreement is valid for twelve months.",
+        source_location="page_1",
+        chunks=chunks
+    )
+
+    assert result["status"] == "ambiguous"
+
+
+def test_collect_contract_evidence():
+    understanding = {
+        "important_terms": [
+            {
+                "source_quote": "Rental is LKR 150,000",
+                "source_location": "page_2"
+            }
+        ],
+        "observations": [
+            {
+                "source_quote": "Thirty days written notice",
+                "source_location": "page_3"
+            }
+        ],
+        "conflicts": [
+            {
+                "conflicting_values": [
+                    {
+                        "source_quote": "Agreement lasts twelve months",
+                        "source_location": "page_1"
+                    }
+                ]
+            }
+        ]
+    }
+
+    result = collect_contract_evidence(understanding)
+
+    assert len(result) == 3
+    assert result[0]["path"] == "important_terms.0"
+    assert result[1]["path"] == "observations.0"
+    assert result[2]["path"] == "conflicts.0.conflicting_values.0"

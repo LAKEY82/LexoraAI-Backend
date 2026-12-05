@@ -45,6 +45,63 @@ class BatchEvidenceFinding(StrictBaseModel):
     source_location: str
 
 
+class RiskFinding(StrictBaseModel):
+    """
+    A potential contractual risk identified from
+    an individual contract batch.
+
+    The AI provides likelihood and impact estimates.
+    The backend calculates the final score and level.
+    """
+
+    title: str
+    category: str
+
+    description: str
+    why_it_is_a_risk: str
+    potential_consequences: list[str]
+
+    affected_party: str
+
+    likelihood: int = Field(ge=1, le=5)
+    impact: int = Field(ge=1, le=5)
+
+    source_quote: str
+    source_location: str
+
+class RiskEvidence(StrictBaseModel):
+    """
+    Additional evidence supporting a synthesized risk.
+    """
+
+    source_quote: str
+    source_location: str
+
+class ContractRisk(RiskFinding):
+    """
+    A synthesized contract-level risk.
+
+    Preserves multiple evidence references when the same
+    underlying risk is identified across different batches.
+    """
+
+    additional_evidence: list[RiskEvidence] = Field(
+        default_factory=list
+    )
+
+    risk_score: int | None = Field(
+        default=None,
+        ge=1,
+        le=25
+    )
+
+    risk_level: Literal[
+        "low",
+        "moderate",
+        "high",
+        "critical"
+    ] | None = None
+
 
 class ContractConflict(StrictBaseModel):
     """
@@ -87,6 +144,9 @@ class ContractUnderstanding(StrictBaseModel):
     main_responsibilities: list[str]
 
     observations: list[ContractObservation]
+    risks: list[ContractRisk] = Field(
+    default_factory=list
+)
 
     missing_information: list[str]
 
@@ -136,5 +196,7 @@ class UnderstandingBatchResult(StrictBaseModel):
     observations: list[ContractObservation] = Field(
         default_factory=list
     )
-
+    risks: list[RiskFinding] = Field(
+        default_factory=list
+    )
     
