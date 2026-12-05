@@ -4,7 +4,8 @@ from fastapi import (
     File,
     HTTPException,
     status,
-    Depends
+    Depends,
+    Query
 )
 
 from app.schemas.contract import ContractUploadResponse
@@ -20,10 +21,23 @@ from app.services.contract_service import (
     create_contract
 )
 
+from app.services.contract_extraction_service import (
+    extract_contract_document
+)
+
+from app.schemas.extraction import (
+    ExtractionResponse,
+    ExtractionMetadataResponse,
+    ExtractionChunkResponse
+)
+
+from app.services.extraction_retreival_service import (
+    get_contract_extraction
+)
 
 router = APIRouter()
 
-
+#Upload the contract to Supabase and save metadata in MongoDB
 @router.post(
     "/upload",
     response_model=ContractUploadResponse,
@@ -93,3 +107,80 @@ async def upload_contract(
     finally:
 
         await file.close()
+
+#POST /api/v1/contracts/{contract_id}/extract
+@router.post("/{contract_id}/extract")
+async def extract_contract(
+    contract_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    try:
+        result = await extract_contract_document(
+            contract_id=contract_id,
+            user_id=current_user["user_id"]
+        )
+
+        return result
+
+    except LookupError:
+        raise HTTPException(
+            status_code=404,
+            detail="Contract not found."
+        )
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc)
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Contract extraction failed."
+        )
+
+#Contract retreival endpoint
+
+@router.get(
+    "/{contract_id}/extraction",
+    response_model=ExtractionResponse
+)
+async def retrieve_contract_extraction(
+    contract_id: str,
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+    current_user: dict = Depends(get_current_user)
+):
+    result = await get_contract_extraction(
+        contract_id=contract_id,
+        user_id=current_user["user_id"],
+        skip=skip,
+        limit=limit
+    )
+
+    if not result:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Contract not found."
+        )
+
+    contract = result["contract"]
+    extraction = contract.get("extraction", {})
+
+    return {
+        "contract_id": contract["contract_id"],
+        "original_filename": contract["original_filename"],
+        "extraction": {
+            "status": extraction.get("status", "pending"),
+            "extraction_id": extraction.get("extraction_id"),
+            "page_count": extraction.get("page_count"),
+            "word_count": extraction.get("word_count"),
+            "chunk_count": result["total_chunks"],
+            "error": extraction.get("error")
+        },
+        "chunks": result["chunks"],
+        "total_chunks": result["total_chunks"],
+        "skip": result["skip"],
+        "limit": result["limit"]
+    }

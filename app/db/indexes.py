@@ -17,7 +17,9 @@ async def initialize_database():
         "users",
         "contracts",
         "analyses",
-        "refresh_tokens"
+        "refresh_tokens",
+        "contract_chunks"
+    
     ]
 
     for collection_name in collections:
@@ -62,6 +64,21 @@ async def initialize_database():
     await db.refresh_tokens.create_index(
     [("token_hash", ASCENDING)],
     unique=True
+    )
+    await db.contract_chunks.create_index(
+    [
+        ("contract_id", ASCENDING),
+        ("extraction_id", ASCENDING),
+        ("chunk_index", ASCENDING)
+    ],
+    unique=True
+)
+
+    await db.contract_chunks.create_index(
+        [
+            ("user_id", ASCENDING),
+            ("contract_id", ASCENDING)
+        ]
     )
 
     print("Database collections and indexes initialized.")
