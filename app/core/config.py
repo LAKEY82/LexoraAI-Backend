@@ -1,0 +1,41 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    # Only the fields declared here are loaded from .env.
+    # A variable in .env that is NOT declared here is ignored (extra="ignore").
+
+    # App
+    APP_NAME: str = "Contract Intelligence API"
+    APP_VERSION: str = "0.1.0"
+    DEBUG: bool = False
+    API_V1_PREFIX: str = "/api/v1"
+
+    # MongoDB: no default, so the app refuses to start if these are missing from .env
+    MONGODB_URL: str
+    DATABASE_NAME: str
+
+    #JWT configuration
+    JWT_SECRET_KEY: str
+    JWT_ALGORITHM: str = "HS256"
+
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    # Supabase (file storage): no default, so the app refuses to start if missing from .env
+    SUPABASE_URL: str
+    SUPABASE_SECRET_KEY: str  # server-side key: never send it to a browser or commit it
+    SUPABASE_BUCKET: str
+
+    # LLM providers
+    OPENROUTER_API_KEY: str = ""
+    OPENROUTER_MODEL: str = "perplexity/pplx-decider-v1.3:free"
+    OPENROUTER_DECISIONS_URL: str = "https://openrouter.ai/api/alpha/decisions"
+    GEMINI_API_KEY: str = ""
+    GROQ_API_KEY: str = ""
+    LLM_TIMEOUT_SECONDS: float = 60.0
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+
+settings = Settings()

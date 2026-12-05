@@ -1,0 +1,67 @@
+from pymongo import ASCENDING, DESCENDING
+
+from app.db.session import get_database
+
+
+async def initialize_database():
+    """
+    Create application collections and indexes.
+    """
+
+    db = get_database()
+
+    # Create collections if they don't exist.
+    existing = await db.list_collection_names()
+
+    collections = [
+        "users",
+        "contracts",
+        "analyses",
+        "refresh_tokens"
+    ]
+
+    for collection_name in collections:
+
+        if collection_name not in existing:
+            await db.create_collection(collection_name)
+
+    # Contracts collection.
+    await db.contracts.create_index(
+        [("contract_id", ASCENDING)],
+        unique=True
+    )
+
+    await db.contracts.create_index(
+        [("user_id", ASCENDING), ("created_at", DESCENDING)]
+    )
+
+    # Users collection.
+    await db.users.create_index(
+        [("email", ASCENDING)],
+        unique=True
+    )
+
+    # Analyses collection.
+    await db.analyses.create_index(
+        [("contract_id", ASCENDING)]
+    )
+
+    await db.analyses.create_index(
+        [("user_id", ASCENDING), ("created_at", DESCENDING)]
+    )
+
+    # Refresh token collection.
+    await db.refresh_tokens.create_index(
+        [("user_id", ASCENDING)]
+    )
+
+    await db.refresh_tokens.create_index(
+        [("expires_at", ASCENDING)],
+        expireAfterSeconds=0
+    )
+    await db.refresh_tokens.create_index(
+    [("token_hash", ASCENDING)],
+    unique=True
+    )
+
+    print("Database collections and indexes initialized.")
