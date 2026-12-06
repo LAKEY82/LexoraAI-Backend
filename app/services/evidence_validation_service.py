@@ -202,6 +202,7 @@ def verify_evidence_against_chunks(
     return result
 
 
+
 def collect_contract_evidence(
     understanding: dict
 ) -> list[dict]:
@@ -234,6 +235,30 @@ def collect_contract_evidence(
             "source_quote": observation.get("source_quote"),
             "source_location": observation.get("source_location")
         })
+
+    # Contractual risks.
+    for risk_index, risk in enumerate(
+        understanding.get("risks", [])
+    ):
+        # Primary evidence for the risk.
+        evidence_items.append({
+            "path": f"risks.{risk_index}",
+            "source_quote": risk.get("source_quote"),
+            "source_location": risk.get("source_location")
+        })
+
+        # Additional evidence supporting the same risk.
+        for evidence_index, evidence in enumerate(
+            risk.get("additional_evidence", [])
+        ):
+            evidence_items.append({
+                "path": (
+                    f"risks.{risk_index}."
+                    f"additional_evidence.{evidence_index}"
+                ),
+                "source_quote": evidence.get("source_quote"),
+                "source_location": evidence.get("source_location")
+            })
 
     # Conflicting claims.
     for conflict_index, conflict in enumerate(

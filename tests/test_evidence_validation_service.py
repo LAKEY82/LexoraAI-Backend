@@ -158,3 +158,102 @@ def test_collect_contract_evidence():
     assert result[0]["path"] == "important_terms.0"
     assert result[1]["path"] == "observations.0"
     assert result[2]["path"] == "conflicts.0.conflicting_values.0"
+
+def test_collect_contract_risk_evidence():
+    understanding = {
+        "risks": [
+            {
+                "source_quote": (
+                    "The tenant shall pay a penalty "
+                    "of LKR 10,000 for late payment."
+                ),
+                "source_location": "page_2",
+                "additional_evidence": [
+                    {
+                        "source_quote": (
+                            "Payment must be made "
+                            "on or before the fifth day."
+                        ),
+                        "source_location": "page_2"
+                    }
+                ]
+            }
+        ]
+    }
+
+    result = collect_contract_evidence(understanding)
+
+    assert len(result) == 2
+
+    assert result[0]["path"] == "risks.0"
+    assert result[0]["source_location"] == "page_2"
+
+    assert (
+        result[1]["path"]
+        == "risks.0.additional_evidence.0"
+    )
+    assert result[1]["source_location"] == "page_2"
+
+
+def test_collect_multiple_contract_risks():
+    understanding = {
+        "risks": [
+            {
+                "source_quote": "Risk one evidence",
+                "source_location": "page_1",
+                "additional_evidence": []
+            },
+            {
+                "source_quote": "Risk two evidence",
+                "source_location": "page_2",
+                "additional_evidence": [
+                    {
+                        "source_quote": "Supporting evidence",
+                        "source_location": "page_3"
+                    }
+                ]
+            }
+        ]
+    }
+
+    result = collect_contract_evidence(understanding)
+
+    assert len(result) == 3
+
+    assert result[0]["path"] == "risks.0"
+    assert result[1]["path"] == "risks.1"
+    assert (
+        result[2]["path"]
+        == "risks.1.additional_evidence.0"
+    )
+
+
+def test_collect_risk_with_missing_evidence_fields():
+    understanding = {
+        "risks": [
+            {
+                "additional_evidence": [
+                    {
+                        "source_quote": "Supporting evidence",
+                        "source_location": "page_2"
+                    }
+                ]
+            }
+        ]
+    }
+
+    result = collect_contract_evidence(understanding)
+
+    assert len(result) == 2
+
+    # The primary evidence is missing.
+    # It should still be collected for validation.
+    assert result[0]["path"] == "risks.0"
+    assert result[0]["source_quote"] is None
+    assert result[0]["source_location"] is None
+
+    # Additional evidence should still be collected.
+    assert (
+        result[1]["path"]
+        == "risks.0.additional_evidence.0"
+    )

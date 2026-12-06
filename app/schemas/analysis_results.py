@@ -146,7 +146,7 @@ class ContractUnderstanding(StrictBaseModel):
     observations: list[ContractObservation]
     risks: list[ContractRisk] = Field(
     default_factory=list
-)
+    )
 
     missing_information: list[str]
 
