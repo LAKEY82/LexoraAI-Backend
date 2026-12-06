@@ -6,6 +6,33 @@ from typing import Literal, Optional
 class StrictBaseModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+class EvidenceVerificationResult(StrictBaseModel):
+    """
+    Backend-generated result of verifying an evidence
+    quote against the original extracted contract.
+    """
+
+    status: Literal[
+        "verified",
+        "normalized_match",
+        "not_found",
+        "invalid_location",
+        "ambiguous"
+    ]
+
+    matched_chunk_indexes: list[int] = Field(
+        default_factory=list
+    )
+
+    matched_source_locations: list[str] = Field(
+        default_factory=list
+    )
+
+    matched_page_numbers: list[int] = Field(
+        default_factory=list
+    )
+
+    message: str | None = None
 
 class ContractParty(StrictBaseModel):
     name: str
@@ -71,11 +98,16 @@ class RiskFinding(StrictBaseModel):
 
 class RiskEvidence(StrictBaseModel):
     """
-    Additional evidence supporting a synthesized risk.
+    Additional evidence supporting a synthesized risk,
+    including its backend verification result.
     """
 
     source_quote: str
     source_location: str
+
+    evidence_verification: (
+        EvidenceVerificationResult | None
+    ) = None
 
 class ContractRisk(RiskFinding):
     """
@@ -88,6 +120,10 @@ class ContractRisk(RiskFinding):
     additional_evidence: list[RiskEvidence] = Field(
         default_factory=list
     )
+
+    evidence_verification: (
+        EvidenceVerificationResult | None
+    ) = None
 
     risk_score: int | None = Field(
         default=None,
@@ -161,6 +197,120 @@ class ContractUnderstanding(StrictBaseModel):
         default_factory=list
     )
 
+
+class EvidenceValidationItem(StrictBaseModel):
+    """
+    Backend verification result for one evidence-bearing
+    finding in the contract understanding.
+    """
+
+    path: str
+
+    source_quote: str | None = None
+
+    claimed_source_location: str | None = None
+
+    status: Literal[
+        "verified",
+        "normalized_match",
+        "not_found",
+        "invalid_location",
+        "ambiguous"
+    ]
+
+    matched_chunk_indexes: list[int] = Field(
+        default_factory=list
+    )
+
+    matched_source_locations: list[str] = Field(
+        default_factory=list
+    )
+
+    matched_page_numbers: list[int] = Field(
+        default_factory=list
+    )
+
+    message: str | None = None
+
+
+class EvidenceStatusCounts(StrictBaseModel):
+    """Number of evidence items in each verification category."""
+
+    verified: int = Field(ge=0)
+    normalized_match: int = Field(ge=0)
+    not_found: int = Field(ge=0)
+    invalid_location: int = Field(ge=0)
+    ambiguous: int = Field(ge=0)
+
+
+class EvidenceValidationReport(StrictBaseModel):
+    """Overall evidence verification report for a contract."""
+
+    contract_id: str
+    extraction_id: str
+
+    total_evidence: int = Field(ge=0)
+    verified_evidence: int = Field(ge=0)
+    unverified_evidence: int = Field(ge=0)
+
+    verification_rate: float = Field(
+        ge=0,
+        le=100
+    )
+
+    status_counts: EvidenceStatusCounts
+
+    evidence: list[EvidenceValidationItem] = Field(
+        default_factory=list
+    )
+
+
+class RiskSummary(StrictBaseModel):
+    """Backend-calculated overall contract risk summary."""
+
+    overall_risk_level: Literal[
+        "not_assessed",
+        "low",
+        "moderate",
+        "high",
+        "critical"
+    ]
+
+    highest_risk_score: int | None = Field(
+        default=None,
+        ge=1,
+        le=25
+    )
+
+    total_risks: int = Field(ge=0)
+
+
+class ProcessingMetadata(StrictBaseModel):
+    """Statistics about the source material processed."""
+
+    total_batches: int = Field(ge=0)
+    successful_batches: int = Field(ge=0)
+    total_source_chunks: int = Field(ge=0)
+    total_source_blocks: int = Field(ge=0)
+
+
+class AnalysisResult(StrictBaseModel):
+    """
+    Complete, validated result returned by the analysis pipeline.
+    """
+
+    contract_id: str
+    extraction_id: str
+
+    analysis_type: Literal["full"]
+
+    understanding: ContractUnderstanding
+
+    evidence_validation: EvidenceValidationReport
+
+    risk_summary: RiskSummary
+
+    processing_metadata: ProcessingMetadata
 
 
 class UnderstandingBatchResult(StrictBaseModel):

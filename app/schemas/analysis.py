@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
-
+from app.schemas.analysis_results import AnalysisResult
 
 # --------------------------------------------------
 # 1. Company context supplied by the user
@@ -35,14 +35,9 @@ class CompanyContext(BaseModel):
 class AnalysisRequest(BaseModel):
     company_context: CompanyContext
 
-    analysis_type: Literal[
-        "full",
-        "understanding",
-        "clauses",
-        "risks",
-        "negotiation",
-        "obligations"
-    ] = "full"
+    # Only the full pipeline is implemented. Add other types
+    # here once the orchestration service supports them.
+    analysis_type: Literal["full"] = "full"
 
 
 # --------------------------------------------------
@@ -65,8 +60,37 @@ class AnalysisResponse(BaseModel):
 
 
 # --------------------------------------------------
-# 4. Analysis retrieval response
+# 4. Completed analysis result
 # --------------------------------------------------
+
+class ProcessingMetadata(BaseModel):
+    total_batches: int
+    successful_batches: int
+    total_source_chunks: int
+    total_source_blocks: int
+
+
+class AnalysisResult(BaseModel):
+    """
+    The result saved by run_contract_analysis when an
+    analysis completes.
+    """
+
+    contract_id: str
+    extraction_id: str
+    analysis_type: Literal["full"] = "full"
+
+    understanding: dict
+    evidence_validation: dict | None = None
+    risk_summary: dict
+
+    processing_metadata: ProcessingMetadata | None = None
+
+
+# --------------------------------------------------
+# 5. Analysis retrieval response
+# --------------------------------------------------
+
 
 class AnalysisResultResponse(BaseModel):
     analysis_id: str
@@ -79,8 +103,9 @@ class AnalysisResultResponse(BaseModel):
         "failed"
     ]
 
-    result: dict | None = None
+    result: AnalysisResult | None = None
     error: str | None = None
 
     created_at: datetime
     completed_at: datetime | None = None
+

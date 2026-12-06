@@ -1,7 +1,9 @@
 
 from app.services.evidence_validation_service import (
     verify_evidence_against_chunks,
-    collect_contract_evidence
+    collect_contract_evidence,
+    attach_risk_evidence_verification
+
 )
 
 
@@ -256,4 +258,98 @@ def test_collect_risk_with_missing_evidence_fields():
     assert (
         result[1]["path"]
         == "risks.0.additional_evidence.0"
+    )
+
+def test_attach_risk_evidence_verification():
+    understanding = {
+        "risks": [
+            {
+                "title": "Late payment penalty",
+                "source_quote": "Primary risk evidence",
+                "source_location": "page_2",
+                "additional_evidence": [
+                    {
+                        "source_quote": "Supporting evidence",
+                        "source_location": "page_2"
+                    }
+                ]
+            },
+            {
+                "title": "Termination risk",
+                "source_quote": "Second risk evidence",
+                "source_location": "page_3",
+                "additional_evidence": []
+            }
+        ]
+    }
+
+    validation_result = {
+        "evidence": [
+            {
+                "path": "risks.0",
+                "status": "verified",
+                "source_quote": "Primary risk evidence",
+                "claimed_source_location": "page_2",
+                "matched_chunk_indexes": [1],
+                "matched_source_locations": ["page_2"],
+                "matched_page_numbers": [2],
+                "message": "Exact quote found."
+            },
+            {
+                "path": "risks.0.additional_evidence.0",
+                "status": "not_found",
+                "source_quote": "Supporting evidence",
+                "claimed_source_location": "page_2",
+                "matched_chunk_indexes": [],
+                "matched_source_locations": [],
+                "matched_page_numbers": [],
+                "message": "Quote not found."
+            },
+            {
+                "path": "risks.1",
+                "status": "normalized_match",
+                "source_quote": "Second risk evidence",
+                "claimed_source_location": "page_3",
+                "matched_chunk_indexes": [2],
+                "matched_source_locations": ["page_3"],
+                "matched_page_numbers": [3],
+                "message": "Normalized quote found."
+            }
+        ]
+    }
+
+    result = attach_risk_evidence_verification(
+        understanding,
+        validation_result
+    )
+
+    # Primary evidence of the first risk.
+    assert (
+        result["risks"][0]["evidence_verification"]["status"]
+        == "verified"
+    )
+
+    # Additional evidence is verified independently.
+    assert (
+        result["risks"][0]["additional_evidence"][0]
+        ["evidence_verification"]["status"]
+        == "not_found"
+    )
+
+    # The second risk gets its own verification result.
+    assert (
+        result["risks"][1]["evidence_verification"]["status"]
+        == "normalized_match"
+    )
+
+    # Internal validation fields must not be attached.
+    assert (
+        "source_quote"
+        not in result["risks"][0]["evidence_verification"]
+    )
+
+    # The original AI result must remain unchanged.
+    assert (
+        "evidence_verification"
+        not in understanding["risks"][0]
     )

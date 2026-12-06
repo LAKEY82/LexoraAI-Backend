@@ -1,5 +1,6 @@
 
 import unicodedata
+from copy import deepcopy
 
 from app.db.session import get_database
 
@@ -387,3 +388,62 @@ async def validate_contract_evidence(
         "status_counts": status_counts,
         "evidence": validated_evidence
     }
+
+
+def attach_risk_evidence_verification(
+    understanding: dict,
+    validation_result: dict
+) -> dict:
+    """
+    Attach backend evidence verification results to their
+    corresponding primary and additional contract risks.
+
+    The original understanding dictionary is not modified.
+    """
+
+    updated_understanding = deepcopy(understanding)
+
+    # Index verification results by their stable evidence paths.
+    verification_by_path = {
+        item["path"]: item
+        for item in validation_result.get("evidence", [])
+    }
+
+    # Only these fields belong in EvidenceVerificationResult.
+    verification_fields = (
+        "status",
+        "matched_chunk_indexes",
+        "matched_source_locations",
+        "matched_page_numbers",
+        "message"
+    )
+
+    def get_verification(path: str) -> dict | None:
+        result = verification_by_path.get(path)
+
+        if result is None:
+            return None
+
+        return {
+            field: result[field]
+            for field in verification_fields
+        }
+
+    # Attach verification to every risk independently.
+    for risk_index, risk in enumerate(
+        updated_understanding.get("risks", [])
+    ):
+        # Primary evidence.
+        risk["evidence_verification"] = get_verification(
+            f"risks.{risk_index}"
+        )
+
+        # Additional evidence belonging to this risk.
+        for evidence_index, evidence in enumerate(
+            risk.get("additional_evidence", [])
+        ):
+            evidence["evidence_verification"] = get_verification(
+                f"risks.{risk_index}.additional_evidence.{evidence_index}"
+            )
+
+    return updated_understanding
