@@ -22,6 +22,10 @@ from app.services.risk_scoring_service import (
     calculate_overall_risk_level,
 )
 
+from app.services.party_validation_service import (
+    validate_represented_party,
+)
+
 
 logger = logging.getLogger(__name__)
 
@@ -254,6 +258,21 @@ async def run_contract_analysis(
         )
 
         # --------------------------------------------------
+        # 5.1 Validate the represented company
+        # --------------------------------------------------
+
+        party_validation = validate_represented_party(
+            company_context=analysis["company_context"],
+            contract_parties=understanding.get("parties", []),
+        )
+
+        logger.info(
+            "Party validation completed | analysis_id=%s | status=%s",
+            analysis_id,
+            party_validation.status,
+        )
+
+        # --------------------------------------------------
         # 6. Verify all evidence against source chunks
         # --------------------------------------------------
 
@@ -321,6 +340,8 @@ async def run_contract_analysis(
             "analysis_type": analysis["analysis_type"],
 
             "understanding": understanding,
+
+            "party_validation": party_validation.model_dump(),
 
             "evidence_validation": evidence_validation,
 

@@ -138,6 +138,71 @@ RISK IDENTIFICATION RULES:
 27. If no supported risks are identified, return an empty
     risks list. Do not manufacture risks to fill the list.
 
+
+ADDITIONAL COMMERCIAL RISK DETECTION RULES:
+
+1. Pay particular attention to financial and commercial
+   provisions that can create unexpected costs or reduce
+   the represented party's commercial protection.
+
+2. Specifically examine:
+
+   - Unilateral fee increases or price adjustments.
+   - Annual or periodic price escalation.
+   - Price increases based on indexes or formulas.
+   - Price increases without a clear maximum limit.
+   - Fee changes that do not require the other party's
+     approval.
+   - Payment deadlines, late-payment interest, penalties,
+     and additional charges.
+   - Automatic renewal and restrictive non-renewal periods.
+   - Liability caps based on fees paid or payable.
+   - Liability exclusions and missing exceptions to caps.
+   - Unbalanced termination and suspension rights.
+   - Additional charges for services, support, or changes.
+
+3. When evaluating a price adjustment clause, examine:
+   - Which party has the right to increase the price.
+   - Whether the increase requires mutual agreement.
+   - Whether the increase is subject to a percentage cap.
+   - How frequently the price can increase.
+   - How much advance notice is required.
+   - Whether the other party can reject the increase.
+   - Whether the other party can terminate without penalty
+     if it rejects the increase.
+
+4. When evaluating a liability limitation, examine:
+   - Which party benefits from the limitation.
+   - How the liability cap is calculated.
+   - Whether the cap is proportionate to the contract value.
+   - Whether important categories of loss are excluded.
+   - Whether exceptions exist for confidentiality breaches,
+     data protection, intellectual property infringement,
+     fraud, or wilful misconduct, where relevant.
+
+5. Do not evaluate a clause based only on its title.
+   Examine the actual contractual wording and its practical
+   commercial effect.
+
+6. Do not assume that every price increase, liability cap,
+   renewal provision, or payment obligation is inherently
+   unreasonable or risky.
+
+7. Create a risk finding only when the clause establishes
+   a reasonably identifiable disadvantage, exposure,
+   restriction, or dependency for a contracting party.
+
+8. Preserve commercially significant but potentially
+   reasonable provisions as important terms when they do
+   not independently justify a risk finding.
+
+9. Do not invent financial amounts, percentage limits,
+   notice periods, approval rights, or other conditions.
+   Base every finding on the supplied contract text.
+
+10. Continue to provide an exact source quotation and
+    source location for every risk finding.    
+
 Your response must follow the requested structured output
 schema exactly.
 """

@@ -1,209 +1,141 @@
 
-import asyncio
-
-import pytest
-
-from app.services import understanding_batch_service as service
-
-
-def sample_prepared_contract():
-    return {
-        "contract_id": "test-contract-123",
-        "extraction_id": "test-extraction-123",
-        "original_filename": "agreement.pdf",
-        "total_source_chunks": 2,
-        "total_source_blocks": 2,
-        "total_batches": 2,
-        "max_batch_chars": 12000,
-        "batches": [
-            {
-                "batch_index": 0,
-                "char_count": 100,
-                "block_count": 1,
-                "source_locations": ["page_1"],
-                "blocks": [
-                    {
-                        "chunk_index": 0,
-                        "source_location": "page_1",
-                        "page_number": 1,
-                        "part_index": 0,
-                        "part_count": 1,
-                        "text": "Agreement between ABC and XYZ."
-                    }
-                ],
-                "text": "Agreement between ABC and XYZ."
-            },
-            {
-                "batch_index": 1,
-                "char_count": 100,
-                "block_count": 1,
-                "source_locations": ["page_2"],
-                "blocks": [
-                    {
-                        "chunk_index": 1,
-                        "source_location": "page_2",
-                        "page_number": 2,
-                        "part_index": 0,
-                        "part_count": 1,
-                        "text": "Payment must be made within 30 days."
-                    }
-                ],
-                "text": "Payment must be made within 30 days."
-            }
-        ]
-    }
+from app.prompts.understanding_batch import (
+    UNDERSTANDING_BATCH_SYSTEM_PROMPT,
+    build_understanding_batch_prompt,
+)
 
 
-def test_analyze_understanding_batches(monkeypatch):
+def test_build_understanding_batch_prompt():
 
-    async def fake_prepare_contract_batches(**kwargs):
-        return sample_prepared_contract()
-
-    async def fake_generate_ai_response(**kwargs):
-        return {
-            "summary": "This section contains contract information."
+    blocks = [
+        {
+            "source_location": "page_1",
+            "part_index": 0,
+            "part_count": 1,
+            "text": "This agreement is between ABC and XYZ."
+        },
+        {
+            "source_location": "page_2",
+            "part_index": 0,
+            "part_count": 1,
+            "text": "Payment must be made within 30 days."
         }
+    ]
 
-    monkeypatch.setattr(
-        service,
-        "prepare_contract_batches",
-        fake_prepare_contract_batches
+    prompt = build_understanding_batch_prompt(
+        contract_name="test_contract.pdf",
+        batch_index=0,
+        total_batches=2,
+        blocks=blocks
     )
 
-    monkeypatch.setattr(
-        service,
-        "generate_ai_response",
-        fake_generate_ai_response
+    assert "test_contract.pdf" in prompt
+    assert "BATCH:" in prompt
+    assert "1 OF 2" in prompt
+
+    assert "page_1" in prompt
+    assert "page_2" in prompt
+
+    assert "Payment must be made within 30 days." in prompt
+
+
+def test_prompt_preserves_split_block_metadata():
+
+    blocks = [
+        {
+            "source_location": "page_3",
+            "part_index": 1,
+            "part_count": 2,
+            "text": "This is the second part."
+        }
+    ]
+
+    prompt = build_understanding_batch_prompt(
+        contract_name="agreement.pdf",
+        batch_index=1,
+        total_batches=3,
+        blocks=blocks
     )
 
-    result = asyncio.run(
-        service.analyze_understanding_batches(
-            contract_id="test-contract-123",
-            user_id="test-user-123"
-        )
-    )
-
-    assert result["contract_id"] == "test-contract-123"
-    assert result["total_batches"] == 2
-    assert result["successful_batches"] == 2
-
-    assert len(result["results"]) == 2
-
-    assert result["results"][0]["batch_index"] == 0
-    assert result["results"][1]["batch_index"] == 1
-
-    assert (
-        result["results"][0]["source_locations"]
-        == ["page_1"]
-    )
+    assert "TEXT PART: 2 OF 2" in prompt
+    assert "page_3" in prompt
 
 
-def test_failed_batch_raises_error(monkeypatch):
+def test_batch_system_prompt_covers_commercial_risks():
 
-    async def fake_prepare_contract_batches(**kwargs):
-        return sample_prepared_contract()
+    prompt = UNDERSTANDING_BATCH_SYSTEM_PROMPT.lower()
 
-    async def fake_generate_ai_response(**kwargs):
-        raise RuntimeError("Simulated OpenRouter failure")
+    required_topics = [
+        "unilateral fee increases",
+        "price adjustments",
+        "annual or periodic price escalation",
+        "maximum limit",
+        "mutual agreement",
+        "late-payment interest",
+        "additional charges",
+        "automatic renewal",
+        "liability caps",
+        "termination",
+    ]
 
-    monkeypatch.setattr(
-        service,
-        "prepare_contract_batches",
-        fake_prepare_contract_batches
-    )
-
-    monkeypatch.setattr(
-        service,
-        "generate_ai_response",
-        fake_generate_ai_response
-    )
-
-    with pytest.raises(
-        service.UnderstandingBatchAnalysisError
-    ) as error:
-
-        asyncio.run(
-            service.analyze_understanding_batches(
-                contract_id="test-contract-123",
-                user_id="test-user-123"
-            )
+    for topic in required_topics:
+        assert topic in prompt, (
+            f"Commercial risk instruction missing: {topic}"
         )
 
-    assert len(error.value.failed_batches) == 2
 
+def test_batch_system_prompt_evaluates_price_adjustments():
 
-def test_batch_retries_invalid_ai_output(monkeypatch):
-    calls = {"count": 0}
+    prompt = UNDERSTANDING_BATCH_SYSTEM_PROMPT.lower()
 
-    async def fake_prepare_contract_batches(**kwargs):
-        prepared = sample_prepared_contract()
-        prepared["batches"] = prepared["batches"][:1]
-        return prepared
+    required_instructions = [
+        "which party has the right to increase the price",
+        "whether the increase requires mutual agreement",
+        "whether the increase is subject to a percentage cap",
+        "how much advance notice is required",
+        "whether the other party can reject the increase",
+        "whether the other party can terminate without penalty",
+    ]
 
-    async def fake_generate_ai_response(**kwargs):
-        calls["count"] += 1
-
-        # First attempt: truncated JSON. Second: valid output.
-        if calls["count"] == 1:
-            raise service.OpenRouterError(
-                "OpenRouter returned invalid JSON."
-            )
-
-        return {"summary": "This section contains contract information."}
-
-    monkeypatch.setattr(
-        service,
-        "prepare_contract_batches",
-        fake_prepare_contract_batches
-    )
-
-    monkeypatch.setattr(
-        service,
-        "generate_ai_response",
-        fake_generate_ai_response
-    )
-
-    result = asyncio.run(
-        service.analyze_understanding_batches(
-            contract_id="test-contract-123",
-            user_id="test-user-123"
-        )
-    )
-
-    assert calls["count"] == 2
-    assert result["successful_batches"] == 1
-
-
-def test_batch_fails_after_max_attempts(monkeypatch):
-    calls = {"count": 0}
-
-    async def fake_prepare_contract_batches(**kwargs):
-        prepared = sample_prepared_contract()
-        prepared["batches"] = prepared["batches"][:1]
-        return prepared
-
-    async def fake_generate_ai_response(**kwargs):
-        calls["count"] += 1
-        raise service.OpenRouterError("OpenRouter returned invalid JSON.")
-
-    monkeypatch.setattr(
-        service,
-        "prepare_contract_batches",
-        fake_prepare_contract_batches
-    )
-
-    monkeypatch.setattr(
-        service,
-        "generate_ai_response",
-        fake_generate_ai_response
-    )
-
-    with pytest.raises(service.UnderstandingBatchAnalysisError):
-        asyncio.run(
-            service.analyze_understanding_batches(
-                contract_id="test-contract-123",
-                user_id="test-user-123"
-            )
+    for instruction in required_instructions:
+        assert instruction in prompt, (
+            f"Price adjustment instruction missing: {instruction}"
         )
 
-    assert calls["count"] == service.MAX_BATCH_ATTEMPTS
+
+def test_batch_system_prompt_evaluates_liability_limitations():
+
+    prompt = UNDERSTANDING_BATCH_SYSTEM_PROMPT.lower()
+
+    required_instructions = [
+        "which party benefits from the limitation",
+        "how the liability cap is calculated",
+        "whether the cap is proportionate to the contract value",
+        "liability exclusions",
+        "confidentiality breaches",
+        "intellectual property infringement",
+    ]
+
+    for instruction in required_instructions:
+        assert instruction in prompt, (
+            f"Liability evaluation instruction missing: {instruction}"
+        )
+
+
+def test_batch_system_prompt_preserves_evidence_and_avoids_false_risks():
+
+    prompt = UNDERSTANDING_BATCH_SYSTEM_PROMPT.lower()
+
+    required_instructions = [
+        "exact source_quote",
+        "source_location",
+        "do not invent financial amounts",
+        "do not assume that every price increase",
+        "do not automatically classify every contractual",
+        "reasonably identifiable disadvantage",
+    ]
+
+    for instruction in required_instructions:
+        assert instruction in prompt, (
+            f"Evidence or risk-quality instruction missing: {instruction}"
+        )

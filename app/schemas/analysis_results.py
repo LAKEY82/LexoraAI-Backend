@@ -39,6 +39,30 @@ class ContractParty(StrictBaseModel):
     role: str
     description: str
 
+class PartyValidationResult(StrictBaseModel):
+    """
+    Backend-generated validation of the company
+    represented by the user against contract parties.
+    """
+
+    status: Literal[
+        "matched",
+        "possible_match",
+        "not_found",
+        "ambiguous"
+    ]
+
+    requested_party_name: str
+
+    matched_party_name: str | None = None
+
+    matched_party_role: str | None = None
+
+    matched_party_index: int | None = None
+
+    requires_confirmation: bool
+
+    message: str
 
 class ImportantTerm(StrictBaseModel):
     term: str
@@ -311,6 +335,8 @@ class AnalysisResult(StrictBaseModel):
     risk_summary: RiskSummary
 
     processing_metadata: ProcessingMetadata
+    
+    party_validation: PartyValidationResult | None = None
 
 
 class UnderstandingBatchResult(StrictBaseModel):

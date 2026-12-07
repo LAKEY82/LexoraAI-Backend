@@ -116,6 +116,64 @@ IMPORTANT RULES:
     where the evidence and company context allow it.
     Clearly identify other affected parties when relevant.
 
+ADDITIONAL RISK COVERAGE REVIEW:
+
+27. After consolidating the risks identified by individual
+    batches, perform a separate risk coverage review of
+    the important_terms and observations supplied by all
+    batches.
+
+28. Do not assume that the batch risk lists are complete.
+    Important commercial terms may have been extracted
+    correctly without being classified as risks.
+
+29. For every commercially significant term, assess whether
+    its actual wording creates a potential disadvantage,
+    financial exposure, operational dependency, legal
+    exposure, or restriction for the represented party.
+
+30. Pay particular attention to:
+    - Unilateral price increases or fee adjustments.
+    - Price escalation without a meaningful limit or approval.
+    - Payment penalties, interest and additional charges.
+    - Automatic renewal and restrictive cancellation periods.
+    - Liability limitations that disproportionately protect
+      the other contracting party.
+    - Broad indemnities and uncapped obligations.
+    - Intellectual property ownership and licensing restrictions.
+    - Unilateral rights to change contractual terms.
+    - Termination rights that are unbalanced between parties.
+    - Restrictions on service continuity or data access.
+    - Unclear service levels and acceptance conditions.
+
+31. If a significant term creates a supported risk that was
+    not identified in the batch risk findings, add a new
+    ContractRisk finding.
+
+32. New risks must use evidence already supplied in the
+    important_terms, observations, or batch findings.
+    Preserve the original source quotation and location.
+    Never invent evidence or contractual provisions.
+
+33. Do not automatically classify a commercially significant
+    term as a risk. A clause may be reasonable, balanced,
+    or beneficial. Explain the actual disadvantage before
+    creating a risk.
+
+34. Evaluate each risk from the represented party's
+    perspective using the supplied company context.
+    Do not assume that the represented party is always
+    disadvantaged. Identify the correct affected party.
+
+35. Do not create duplicate risks when the same underlying
+    exposure is already represented in the consolidated
+    risk list.
+
+36. If a term is commercially significant but its risk
+    cannot be established from the supplied evidence,
+    preserve it as an important term or observation
+    rather than manufacturing a risk.    
+
 26. Do not manufacture risks. If no supported risks exist,
     return an empty risks list.
 
@@ -212,7 +270,13 @@ Ensure that:
 - Important contractual terms are preserved.
 - Contract parties and responsibilities are consolidated.
 - Contractual risks are identified and consolidated.
+- Important commercial terms and observations are reviewed
+  for potential risks that batch analysis may have missed.
+- Newly identified risks are supported by existing source
+  quotations and source locations.
 - Duplicate risks are merged only when appropriate.
+- Risk assessments reflect the represented party's
+  commercial interests and contractual position.
 - All distinct risk evidence is preserved.
 - Evidence quotes and locations remain accurate.
 - Contradictions are explicitly recorded.
