@@ -74,6 +74,7 @@ async def start_contract_analysis(
             status=analysis["status"],
             message="Analysis request accepted and processing scheduled.",
             created_at=analysis["created_at"],
+            progress=analysis.get("progress") or {},
         )
 
     except ContractNotFoundError as exc:
@@ -135,6 +136,7 @@ async def list_contract_analyses(
             status=analysis["status"],
             message="Analysis record retrieved successfully.",
             created_at=analysis["created_at"],
+            progress=analysis.get("progress") or {},
         )
         for analysis in analyses
     ]
@@ -166,6 +168,7 @@ async def retrieve_analysis(
             error=analysis.get("error"),
             created_at=analysis["created_at"],
             completed_at=analysis.get("completed_at"),
+            progress=analysis.get("progress") or {},
         )
 
     except AnalysisNotFoundError as exc:

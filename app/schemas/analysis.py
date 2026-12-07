@@ -3,7 +3,11 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
-from app.schemas.analysis_results import AnalysisResult
+
+from app.schemas.analysis_results import (
+    AnalysisResult,
+)
+
 
 # --------------------------------------------------
 # 1. Company context supplied by the user
@@ -18,15 +22,41 @@ class CompanyContext(BaseModel):
     represented_party_name: str = Field(
         min_length=2,
         max_length=200,
-        description="The exact party in the contract that the user's company represents."
+        description=(
+            "The exact party in the contract that "
+            "the user's company represents."
+        )
     )
 
     business_context: str = Field(
         min_length=10,
         max_length=2000,
-        description="Brief description of the company's business and priorities."
+        description=(
+            "Brief description of the company's "
+            "business and priorities."
+        )
     )
 
+class AnalysisProgress(BaseModel):
+    current_stage: Literal[
+        "queued",
+        "contract_verification",
+        "batch_understanding",
+        "understanding_synthesis",
+        "evidence_validation",
+        "risk_scoring",
+        "completed",
+        "failed",
+    ] = "queued"
+
+    stage_label: str = "Waiting to start"
+
+    completed_stages: int = Field(default=0, ge=0)
+    total_stages: int = Field(default=5, ge=1)
+
+    percentage: int = Field(default=0, ge=0, le=100)
+
+    failed_stage: str | None = None
 
 # --------------------------------------------------
 # 2. Analysis request
@@ -35,8 +65,6 @@ class CompanyContext(BaseModel):
 class AnalysisRequest(BaseModel):
     company_context: CompanyContext
 
-    # Only the full pipeline is implemented. Add other types
-    # here once the orchestration service supports them.
     analysis_type: Literal["full"] = "full"
 
 
@@ -58,39 +86,14 @@ class AnalysisResponse(BaseModel):
     message: str
     created_at: datetime
 
-
-# --------------------------------------------------
-# 4. Completed analysis result
-# --------------------------------------------------
-
-class ProcessingMetadata(BaseModel):
-    total_batches: int
-    successful_batches: int
-    total_source_chunks: int
-    total_source_blocks: int
-
-
-class AnalysisResult(BaseModel):
-    """
-    The result saved by run_contract_analysis when an
-    analysis completes.
-    """
-
-    contract_id: str
-    extraction_id: str
-    analysis_type: Literal["full"] = "full"
-
-    understanding: dict
-    evidence_validation: dict | None = None
-    risk_summary: dict
-
-    processing_metadata: ProcessingMetadata | None = None
+    progress: AnalysisProgress = Field(
+        default_factory=AnalysisProgress
+    )
 
 
 # --------------------------------------------------
-# 5. Analysis retrieval response
+# 4. Analysis retrieval response
 # --------------------------------------------------
-
 
 class AnalysisResultResponse(BaseModel):
     analysis_id: str
@@ -109,3 +112,6 @@ class AnalysisResultResponse(BaseModel):
     created_at: datetime
     completed_at: datetime | None = None
 
+    progress: AnalysisProgress = Field(
+        default_factory=AnalysisProgress
+    )

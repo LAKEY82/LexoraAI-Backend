@@ -1,5 +1,6 @@
 
 import asyncio
+import logging
 
 from app.prompts.understanding_batch import (
     UNDERSTANDING_BATCH_SYSTEM_PROMPT,
@@ -23,6 +24,11 @@ from app.services.contract_secgmentation_service import (
 # Limit simultaneous requests to avoid overwhelming
 # the free model endpoint or hitting rate limits.
 DEFAULT_CONCURRENCY = 2
+
+# Total tries per batch for invalid or truncated AI output.
+MAX_BATCH_ATTEMPTS = 3
+
+logger = logging.getLogger(__name__)
 
 
 class UnderstandingBatchAnalysisError(Exception):
@@ -63,24 +69,47 @@ async def analyze_single_batch(
             blocks=batch["blocks"]
         )
 
-        ai_response = await generate_ai_response(
-            system_prompt=UNDERSTANDING_BATCH_SYSTEM_PROMPT,
-            user_prompt=user_prompt,
-            response_schema=UnderstandingBatchResult.model_json_schema(),
-            temperature=0.1,
-            max_tokens=4000
-        )
+        # Free models sometimes loop or return truncated JSON.
+        # These failures are often random, so retry the batch.
+        for attempt in range(1, MAX_BATCH_ATTEMPTS + 1):
+            try:
+                ai_response = await generate_ai_response(
+                    system_prompt=UNDERSTANDING_BATCH_SYSTEM_PROMPT,
+                    user_prompt=user_prompt,
+                    response_schema=(
+                        UnderstandingBatchResult.model_json_schema()
+                    ),
+                    temperature=0.1,
+                    max_tokens=16000
+                )
 
-        # The structured response should be a dictionary.
-        if not isinstance(ai_response, dict):
-            raise ValueError(
-                "OpenRouter did not return structured JSON output."
-            )
+                # The structured response should be a dictionary.
+                if not isinstance(ai_response, dict):
+                    raise ValueError(
+                        "OpenRouter did not return structured "
+                        "JSON output."
+                    )
 
-        # Validate the AI response against our Pydantic schema.
-        validated_result = UnderstandingBatchResult.model_validate(
-            ai_response
-        )
+                # Validate the AI response against our schema.
+                validated_result = (
+                    UnderstandingBatchResult.model_validate(
+                        ai_response
+                    )
+                )
+                break
+
+            except (OpenRouterError, ValueError) as exc:
+                # pydantic.ValidationError is a ValueError.
+                if attempt == MAX_BATCH_ATTEMPTS:
+                    raise
+
+                logger.warning(
+                    "Batch %s attempt %s/%s failed, retrying: %s",
+                    batch["batch_index"],
+                    attempt,
+                    MAX_BATCH_ATTEMPTS,
+                    exc,
+                )
 
         return {
             "batch_index": batch["batch_index"],

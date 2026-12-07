@@ -1,4 +1,7 @@
 
+from app.utils.text_cleanup import collapse_dot_leaders
+
+
 UNDERSTANDING_BATCH_SYSTEM_PROMPT = """
 You are an expert commercial contract analysis assistant
 specializing in identifying contractual obligations,
@@ -38,6 +41,9 @@ IMPORTANT RULES:
 
 10. Evidence quotations must be copied exactly from the
     supplied contract text. Do not paraphrase quotations.
+    Never shorten a quote with "..." or join separate
+    passages. Quote one continuous excerpt, starting and
+    ending at word boundaries, so it can be found verbatim.
 
 11. Use the source location provided with each text block.
     Never invent page numbers or source locations.
@@ -158,7 +164,7 @@ SOURCE LOCATION: {location}
 TEXT PART: {part_index + 1} OF {part_count}
 
 CONTRACT TEXT:
-{block["text"]}
+{collapse_dot_leaders(block["text"])}
 """
         )
 

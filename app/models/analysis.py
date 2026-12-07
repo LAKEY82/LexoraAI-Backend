@@ -28,6 +28,15 @@ def create_analysis_document(
 
         "status": "queued",
 
+        "progress": {
+            "current_stage": "queued",
+            "stage_label": "Waiting to start",
+            "completed_stages": 0,
+            "total_stages": 5,
+            "percentage": 0,
+            "failed_stage": None,
+        },
+
         "result": None,
         "error": None,
 

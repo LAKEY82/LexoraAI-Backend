@@ -95,7 +95,7 @@ def test_synthesize_contract_understanding(monkeypatch):
     async def fake_generate_ai_response(**kwargs):
 
         assert kwargs["temperature"] == 0.1
-        assert kwargs["max_tokens"] == 5000
+        assert kwargs["max_tokens"] == 32000
 
         assert "response_schema" in kwargs
 

@@ -119,6 +119,38 @@ IMPORTANT RULES:
 26. Do not manufacture risks. If no supported risks exist,
     return an empty risks list.
 
+OUTPUT SIZE RULES:
+
+The response has a strict length limit. A response that is
+too long is cut off and lost entirely, so keep it focused.
+
+27. Drop batch-scoped remarks. Batch results may contain
+    observations or missing information such as "clause 15
+    is not included in this batch". Do not copy these. Only
+    keep such a statement if NO supplied batch covers the
+    topic.
+
+28. Include at most:
+    - 15 important_terms (the most commercially significant)
+    - 8 observations
+    - 12 risks (merge duplicates; keep the most material)
+    - 10 main_responsibilities
+    - 5 missing_information entries
+
+29. Keep every explanation, description and
+    why_it_is_a_risk to one or two sentences. List at most
+    three potential_consequences per risk.
+
+30. Each source_quote must be copied exactly from the batch
+    results. Use the shortest exact excerpt that supports
+    the finding (ideally one sentence, under 300
+    characters). Never paraphrase or join separate quotes,
+    and never add "..." to shorten a quote: a quote with
+    "..." cannot be verified. To shorten, pick one
+    continuous sentence from the batch quote instead.
+
+31. Include at most two additional_evidence entries per risk.
+
 OUTPUT REQUIREMENTS:
 
 Return a single structured response matching the supplied

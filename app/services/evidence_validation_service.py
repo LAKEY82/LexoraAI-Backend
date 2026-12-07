@@ -3,6 +3,7 @@ import unicodedata
 from copy import deepcopy
 
 from app.db.session import get_database
+from app.utils.text_cleanup import collapse_dot_leaders
 
 
 def normalize_evidence_text(text: str) -> str:
@@ -15,6 +16,11 @@ def normalize_evidence_text(text: str) -> str:
     """
 
     text = unicodedata.normalize("NFC", text)
+
+    # The AI sees dot leaders collapsed (see understanding_batch.py),
+    # so collapse them here too before comparing.
+    text = collapse_dot_leaders(text)
+
     text = " ".join(text.split())
 
     return text.casefold()

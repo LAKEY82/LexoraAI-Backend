@@ -130,3 +130,80 @@ def test_failed_batch_raises_error(monkeypatch):
         )
 
     assert len(error.value.failed_batches) == 2
+
+
+def test_batch_retries_invalid_ai_output(monkeypatch):
+    calls = {"count": 0}
+
+    async def fake_prepare_contract_batches(**kwargs):
+        prepared = sample_prepared_contract()
+        prepared["batches"] = prepared["batches"][:1]
+        return prepared
+
+    async def fake_generate_ai_response(**kwargs):
+        calls["count"] += 1
+
+        # First attempt: truncated JSON. Second: valid output.
+        if calls["count"] == 1:
+            raise service.OpenRouterError(
+                "OpenRouter returned invalid JSON."
+            )
+
+        return {"summary": "This section contains contract information."}
+
+    monkeypatch.setattr(
+        service,
+        "prepare_contract_batches",
+        fake_prepare_contract_batches
+    )
+
+    monkeypatch.setattr(
+        service,
+        "generate_ai_response",
+        fake_generate_ai_response
+    )
+
+    result = asyncio.run(
+        service.analyze_understanding_batches(
+            contract_id="test-contract-123",
+            user_id="test-user-123"
+        )
+    )
+
+    assert calls["count"] == 2
+    assert result["successful_batches"] == 1
+
+
+def test_batch_fails_after_max_attempts(monkeypatch):
+    calls = {"count": 0}
+
+    async def fake_prepare_contract_batches(**kwargs):
+        prepared = sample_prepared_contract()
+        prepared["batches"] = prepared["batches"][:1]
+        return prepared
+
+    async def fake_generate_ai_response(**kwargs):
+        calls["count"] += 1
+        raise service.OpenRouterError("OpenRouter returned invalid JSON.")
+
+    monkeypatch.setattr(
+        service,
+        "prepare_contract_batches",
+        fake_prepare_contract_batches
+    )
+
+    monkeypatch.setattr(
+        service,
+        "generate_ai_response",
+        fake_generate_ai_response
+    )
+
+    with pytest.raises(service.UnderstandingBatchAnalysisError):
+        asyncio.run(
+            service.analyze_understanding_batches(
+                contract_id="test-contract-123",
+                user_id="test-user-123"
+            )
+        )
+
+    assert calls["count"] == service.MAX_BATCH_ATTEMPTS

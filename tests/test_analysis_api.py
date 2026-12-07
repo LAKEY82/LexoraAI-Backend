@@ -241,21 +241,77 @@ def test_retrieve_completed_analysis(
         status="completed"
     )
 
+    # Must be a complete, valid AnalysisResult: the response
+    # schema is strict and forbids missing or extra fields.
     analysis_document["result"] = {
         "contract_id": "contract-001",
         "extraction_id": "extraction-001",
+        "analysis_type": "full",
         "understanding": {
-            "risks": [],
+            "contract_title": "Software Development Agreement",
+            "contract_type": "Service agreement",
+            "contract_purpose": "Custom software development",
+            "summary": "Example Company develops software for a client.",
+            "parties": [
+                {
+                    "name": "Example Company",
+                    "role": "Developer",
+                    "description": "Provides development services.",
+                }
+            ],
+            "represented_party": "Example Company",
+            "represented_party_role": "Developer",
+            "effective_date": None,
+            "expiry_date": None,
+            "governing_law": None,
+            "jurisdiction": None,
             "important_terms": [],
+            "main_responsibilities": [],
             "observations": [],
+            "risks": [],
+            "missing_information": [],
+            "overall_explanation": "No significant risks identified.",
             "conflicts": [],
+        },
+        "evidence_validation": {
+            "contract_id": "contract-001",
+            "extraction_id": "extraction-001",
+            "total_evidence": 0,
+            "verified_evidence": 0,
+            "unverified_evidence": 0,
+            "verification_rate": 0,
+            "status_counts": {
+                "verified": 0,
+                "normalized_match": 0,
+                "not_found": 0,
+                "invalid_location": 0,
+                "ambiguous": 0,
+            },
+            "evidence": [],
         },
         "risk_summary": {
             "overall_risk_level": "not_assessed",
+            "highest_risk_score": None,
+            "total_risks": 0,
+        },
+        "processing_metadata": {
+            "total_batches": 1,
+            "successful_batches": 1,
+            "total_source_chunks": 3,
+            "total_source_blocks": 5,
         },
     }
 
     analysis_document["completed_at"] = CREATED_AT
+
+    analysis_document["progress"] = {
+        "current_stage": "completed",
+        "stage_label": "Analysis completed",
+        "completed_stages": 5,
+        "total_stages": 5,
+        "percentage": 100,
+        "failed_stage": None,
+    }
 
     get_analysis_mock = AsyncMock(
         return_value=analysis_document
@@ -279,6 +335,8 @@ def test_retrieve_completed_analysis(
     assert data["status"] == "completed"
     assert data["result"]["contract_id"] == "contract-001"
     assert data["completed_at"] is not None
+    assert data["progress"]["current_stage"] == "completed"
+    assert data["progress"]["percentage"] == 100
 
     get_analysis_mock.assert_awaited_once_with(
         analysis_id="analysis-001",

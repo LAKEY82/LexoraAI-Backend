@@ -1,4 +1,5 @@
 
+import logging
 from datetime import datetime, timezone
 
 from app.db.session import get_database
@@ -22,6 +23,9 @@ from app.services.risk_scoring_service import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
 class AnalysisNotFoundError(Exception):
     pass
 
@@ -33,6 +37,42 @@ class AnalysisAlreadyProcessingError(Exception):
 class AnalysisExecutionError(Exception):
     pass
 
+async def update_analysis_progress(
+    db,
+    analysis_id: str,
+    user_id: str,
+    current_stage: str,
+    stage_label: str,
+    completed_stages: int,
+    percentage: int,
+    failed_stage: str | None = None,
+) -> None:
+    """
+    Persist analysis progress in MongoDB.
+    """
+
+    now = datetime.now(timezone.utc)
+
+    await db.analyses.update_one(
+        {
+            "analysis_id": analysis_id,
+            "user_id": user_id,
+            "status": "processing",
+        },
+        {
+            "$set": {
+                "progress": {
+                    "current_stage": current_stage,
+                    "stage_label": stage_label,
+                    "completed_stages": completed_stages,
+                    "total_stages": 5,
+                    "percentage": percentage,
+                    "failed_stage": failed_stage,
+                },
+                "updated_at": now,
+            }
+        },
+    )
 
 async def run_contract_analysis(
     analysis_id: str,
@@ -91,6 +131,14 @@ async def run_contract_analysis(
                 "status": "processing",
                 "updated_at": now,
                 "error": None,
+                "progress": {
+                    "current_stage": "contract_verification",
+                    "stage_label": "Verifying contract and extraction",
+                    "completed_stages": 0,
+                    "total_stages": 5,
+                    "percentage": 10,
+                    "failed_stage": None,
+                },
             }
         },
     )
@@ -115,7 +163,17 @@ async def run_contract_analysis(
         # 3. Verify the contract and extraction version
         # --------------------------------------------------
 
-        stage = "contract verification"
+        stage = "contract_verification"
+
+        await update_analysis_progress(
+            db=db,
+            analysis_id=analysis_id,
+            user_id=user_id,
+            current_stage=stage,
+            stage_label="Verifying contract and extraction",
+            completed_stages=0,
+            percentage=10,
+        )
 
         contract = await db.contracts.find_one({
             "contract_id": analysis["contract_id"],
@@ -147,7 +205,17 @@ async def run_contract_analysis(
         # 4. Analyze the contract in batches
         # --------------------------------------------------
 
-        stage = "batch understanding"
+        stage = "batch_understanding"
+
+        await update_analysis_progress(
+            db=db,
+            analysis_id=analysis_id,
+            user_id=user_id,
+            current_stage=stage,
+            stage_label="Understanding contract content with AI",
+            completed_stages=1,
+            percentage=25,
+        )
 
         batch_analysis = await analyze_understanding_batches(
             contract_id=analysis["contract_id"],
@@ -168,7 +236,17 @@ async def run_contract_analysis(
         # 5. Synthesize the batch results
         # --------------------------------------------------
 
-        stage = "understanding synthesis"
+        stage = "understanding_synthesis"
+
+        await update_analysis_progress(
+            db=db,
+            analysis_id=analysis_id,
+            user_id=user_id,
+            current_stage=stage,
+            stage_label="Combining contract insights",
+            completed_stages=2,
+            percentage=50,
+        )
 
         understanding = await synthesize_contract_understanding(
             batch_analysis=batch_analysis,
@@ -179,7 +257,17 @@ async def run_contract_analysis(
         # 6. Verify all evidence against source chunks
         # --------------------------------------------------
 
-        stage = "evidence validation"
+        stage = "evidence_validation"
+
+        await update_analysis_progress(
+            db=db,
+            analysis_id=analysis_id,
+            user_id=user_id,
+            current_stage=stage,
+            stage_label="Validating findings against contract evidence",
+            completed_stages=3,
+            percentage=70,
+        )
 
         evidence_validation = await validate_contract_evidence(
             contract_id=analysis["contract_id"],
@@ -201,7 +289,17 @@ async def run_contract_analysis(
         # 8. Calculate deterministic risk scores
         # --------------------------------------------------
 
-        stage = "risk scoring"
+        stage = "risk_scoring"
+
+        await update_analysis_progress(
+            db=db,
+            analysis_id=analysis_id,
+            user_id=user_id,
+            current_stage=stage,
+            stage_label="Calculating contract risk scores",
+            completed_stages=4,
+            percentage=90,
+        )
 
         scored_risks = score_contract_risks(
             understanding.get("risks", [])
@@ -261,6 +359,14 @@ async def run_contract_analysis(
                     "error": None,
                     "updated_at": completed_at,
                     "completed_at": completed_at,
+                    "progress": {
+                        "current_stage": "completed",
+                        "stage_label": "Analysis completed",
+                        "completed_stages": 5,
+                        "total_stages": 5,
+                        "percentage": 100,
+                        "failed_stage": None,
+                    },
                 }
             },
         )
@@ -270,9 +376,51 @@ async def run_contract_analysis(
             "user_id": user_id,
         })
 
-    except Exception:
+    except Exception as exc:
         # Do not expose provider errors, prompts, or internal
         # exception details through the user's analysis result.
+        # Log them server-side so failures can be diagnosed.
+        logger.exception(
+            "Analysis %s failed during %s",
+            analysis_id,
+            stage,
+        )
+
+        # Batch failures carry the per-batch errors separately.
+        failed_batches = getattr(exc, "failed_batches", None)
+
+        if failed_batches:
+            for item in failed_batches:
+                logger.error(
+                    "Analysis %s batch %s failed: %s: %s",
+                    analysis_id,
+                    item["batch_index"],
+                    item["error_type"],
+                    item["error"],
+                )
+
+        # Keep the last saved percentage and completed-stage
+        # count, and record which stage failed.
+        latest_analysis = await db.analyses.find_one({
+            "analysis_id": analysis_id,
+            "user_id": user_id,
+        })
+
+        last_progress = (
+            latest_analysis.get("progress") or {}
+            if latest_analysis
+            else {}
+        )
+
+        failure_progress = {
+            **last_progress,
+            "current_stage": "failed",
+            "stage_label": (
+                f"Failed during "
+                f"{last_progress.get('stage_label', 'analysis')}"
+            ),
+            "failed_stage": stage,
+        }
 
         failed_at = datetime.now(timezone.utc)
 
@@ -286,10 +434,13 @@ async def run_contract_analysis(
                 "$set": {
                     "status": "failed",
                     "error": (
-                        f"Analysis failed during {stage}. "
+                        # "batch_understanding" -> "batch understanding"
+                        f"Analysis failed during "
+                        f"{stage.replace('_', ' ')}. "
                         "Please try again."
                     ),
                     "updated_at": failed_at,
+                    "progress": failure_progress,
                     # "completed_at": failed_at,
                 }
             },

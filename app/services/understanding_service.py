@@ -52,7 +52,7 @@ async def understand_contract(
         user_prompt=user_prompt,
         response_schema=response_schema,
         temperature=0.1,
-        max_tokens=5000
+        max_tokens=16000
     )
 
     # Validate the AI response using our Pydantic model.

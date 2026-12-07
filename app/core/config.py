@@ -37,7 +37,24 @@ class Settings(BaseSettings):
     OPENROUTER_CHAT_API_KEY: str = ""
     # Must support structured outputs (strict JSON schema): Gemma 4 free does not.
     OPENROUTER_CHAT_MODEL: str = "nvidia/nemotron-3.5-super-vl:free"
+    # Reasoning models spend output tokens "thinking" before answering.
+    # "low" leaves room for the JSON answer. Use "" for models without
+    # reasoning support.
+    OPENROUTER_CHAT_REASONING_EFFORT: str = "low"
+    OPENROUTER_CHAT_TIMEOUT_SECONDS: float = 300.0
+
+    # Which AI provider openrouter_service.py calls: "gemini" or "openrouter".
+    LLM_PROVIDER: str = "gemini"
+
+    # Gemini (Google AI Studio key), called through Google's
+    # OpenAI-compatible endpoint. The model must support structured outputs.
     GEMINI_API_KEY: str = ""
+    # gemini-2.5-flash is closed to new users. 3.5-flash-lite is fast;
+    # gemini-3.5-flash is slower but may analyse more thoroughly.
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    # Thinking budget: "none", "low", "medium" or "high".
+    # "none" turns thinking off on Flash models; "" sends nothing.
+    GEMINI_REASONING_EFFORT: str = "low"
     GROQ_API_KEY: str = ""
     LLM_TIMEOUT_SECONDS: float = 60.0
 
