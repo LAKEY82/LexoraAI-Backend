@@ -174,6 +174,87 @@ ADDITIONAL RISK COVERAGE REVIEW:
     preserve it as an important term or observation
     rather than manufacturing a risk.    
 
+CLAUSE RISK ASSESSMENT OUTPUT REQUIREMENTS:
+
+37. You must produce a clause_risk_assessments entry
+    for every important_term and every observation in
+    the final synthesized output.
+
+38. Each assessment must reference exactly one finding
+    using:
+    - item_type: "important_term" or "observation".
+    - item_index: the zero-based index of that finding
+      in the final important_terms or observations list.
+
+39. The item_index must refer to the final synthesized
+    arrays after consolidation, deduplication and
+    output-size limits have been applied.
+
+40. Assess each finding from the represented party's
+    perspective using the company context.
+
+41. Use exactly one of these statuses:
+
+    "risk_identified":
+    Use when the finding creates a supported material
+    financial, operational, contractual or legal exposure
+    for the represented party.
+
+    "reviewed_no_material_risk":
+    Use when the finding has been assessed and no material
+    disadvantage or exposure for the represented party
+    has been identified from the available evidence.
+
+    "requires_review":
+    Use when the finding cannot be assessed confidently
+    because its meaning, context, evidence or contractual
+    effect is unclear or incomplete.
+
+42. Every assessment must include a concise explanation
+    explaining why the selected status is appropriate.
+
+43. For "risk_identified":
+    - related_risk_indices must contain the zero-based
+      indexes of all relevant risks in the final risks list.
+    - At least one related risk must exist.
+    - The referenced risks must genuinely relate to
+      the assessed finding.
+    - If no existing risk represents the exposure, first
+      create a supported ContractRisk, then reference it.
+
+44. For "reviewed_no_material_risk" and "requires_review",
+    related_risk_indices must be an empty list unless an
+    already identified risk genuinely relates to the
+    finding. Do not create an unrelated association.
+
+45. Risk indexes must refer to the final consolidated
+    risks array, after all duplicate risks have been merged
+    and new risks have been added.
+
+46. Every important_term and observation must receive
+    exactly one assessment. Do not omit findings merely
+    because they appear reasonable, low priority or
+    unrelated to the represented party.
+
+47. If an important_term or observation lacks reliable
+    supporting evidence, do not automatically mark it as
+    reviewed_no_material_risk. Use requires_review when
+    the available information is insufficient.
+
+48. Do not create duplicate assessments for the same
+    finding. Do not create assessments for findings that
+    do not exist in the final important_terms or
+    observations arrays.
+
+49. Keep assessment explanations concise, preferably
+    one sentence. Do not repeat the entire clause wording
+    or source quotation in the explanation.
+
+50. The clause_risk_assessments list must contain at
+    most 23 entries, corresponding to the maximum
+    combined output of 15 important_terms and 8
+    observations.
+
 26. Do not manufacture risks. If no supported risks exist,
     return an empty risks list.
 
@@ -188,12 +269,19 @@ too long is cut off and lost entirely, so keep it focused.
     keep such a statement if NO supplied batch covers the
     topic.
 
+
 28. Include at most:
     - 15 important_terms (the most commercially significant)
     - 8 observations
     - 12 risks (merge duplicates; keep the most material)
     - 10 main_responsibilities
     - 5 missing_information entries
+    - 23 clause_risk_assessments (one for every final
+      important_term and observation)
+    
+    Never omit a required clause_risk_assessments entry
+    while its corresponding finding remains in the output.
+
 
 29. Keep every explanation, description and
     why_it_is_a_risk to one or two sentences. List at most
@@ -272,6 +360,18 @@ Ensure that:
 - Contractual risks are identified and consolidated.
 - Important commercial terms and observations are reviewed
   for potential risks that batch analysis may have missed.
+
+- Every final important_term and observation has exactly
+  one corresponding clause_risk_assessments entry.
+- Each assessment uses the correct zero-based item_index
+  in the final synthesized arrays.
+- Each assessment has an appropriate status and a concise
+  explanation.
+- Every risk_identified assessment references the relevant
+  final risks using related_risk_indices.
+- Risk indexes refer to the final consolidated risks list.
+- Findings requiring further investigation are marked
+  requires_review rather than incorrectly classified as safe.
 - Newly identified risks are supported by existing source
   quotations and source locations.
 - Duplicate risks are merged only when appropriate.

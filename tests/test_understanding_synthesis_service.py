@@ -191,3 +191,53 @@ def test_synthesis_rejects_invalid_ai_response(monkeypatch):
                 company_context=sample_company_context()
             )
         )
+
+
+def test_synthesis_schema_includes_clause_risk_assessments(monkeypatch):
+
+    async def fake_generate_ai_response(**kwargs):
+
+        schema = kwargs["response_schema"]
+
+        assert "clause_risk_assessments" in schema["properties"]
+
+        return sample_ai_response()
+
+    monkeypatch.setattr(
+        service,
+        "generate_ai_response",
+        fake_generate_ai_response
+    )
+
+    asyncio.run(
+        service.synthesize_contract_understanding(
+            batch_analysis=sample_batch_analysis(),
+            company_context=sample_company_context()
+        )
+    )
+
+
+def test_synthesis_prompt_requires_assessment_for_every_finding():
+
+    from app.prompts.understanding_synthesis import (
+        UNDERSTANDING_SYNTHESIS_SYSTEM_PROMPT,
+        build_understanding_synthesis_prompt,
+    )
+
+    prompt = build_understanding_synthesis_prompt(
+        contract_name="agreement.pdf",
+        company_context=sample_company_context(),
+        batch_results=[],
+    )
+
+    combined_prompt = (
+        UNDERSTANDING_SYNTHESIS_SYSTEM_PROMPT + prompt
+    )
+
+    assert "reviewed_no_material_risk" in combined_prompt
+    assert "risk_identified" in combined_prompt
+    assert "requires_review" in combined_prompt
+    assert "related_risk_indices" in combined_prompt
+    assert "every important_term and every observation" in (
+        combined_prompt
+    )

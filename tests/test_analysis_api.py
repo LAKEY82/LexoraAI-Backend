@@ -294,6 +294,18 @@ def test_retrieve_completed_analysis(
             "highest_risk_score": None,
             "total_risks": 0,
         },
+        "risk_register": {
+            "total_risks": 0,
+            "total_evidence_items": 0,
+            "verified_evidence_items": 0,
+            "unverified_evidence_items": 0,
+            "total_issues": 0,
+            "error_count": 0,
+            "warning_count": 0,
+            "is_consistent": True,
+            "entries": [],
+            "issues": [],
+        },
         "processing_metadata": {
             "total_batches": 1,
             "successful_batches": 1,
@@ -337,7 +349,9 @@ def test_retrieve_completed_analysis(
     assert data["completed_at"] is not None
     assert data["progress"]["current_stage"] == "completed"
     assert data["progress"]["percentage"] == 100
-
+    assert "risk_register" in data["result"]
+    assert data["result"]["risk_register"]["total_risks"] == 0
+    assert data["result"]["risk_register"]["is_consistent"] is True
     get_analysis_mock.assert_awaited_once_with(
         analysis_id="analysis-001",
         user_id="user-001",

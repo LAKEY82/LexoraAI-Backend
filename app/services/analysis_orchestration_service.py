@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from app.db.session import get_database
 
+
 from app.services.understanding_batch_service import (
     analyze_understanding_batches,
 )
@@ -22,10 +23,14 @@ from app.services.risk_scoring_service import (
     calculate_overall_risk_level,
 )
 
+from app.services.risk_coverage_service import (
+    validate_clause_risk_coverage,
+)
+
 from app.services.party_validation_service import (
     validate_represented_party,
 )
-
+from app.services.risk_register_service import build_risk_register
 
 logger = logging.getLogger(__name__)
 
@@ -257,6 +262,29 @@ async def run_contract_analysis(
             company_context=analysis["company_context"],
         )
 
+                # --------------------------------------------------
+        # 5.1 Validate clause risk assessment coverage
+        # --------------------------------------------------
+
+        risk_coverage = validate_clause_risk_coverage(
+            understanding=understanding,
+        )
+
+        logger.info(
+            (
+                "Risk coverage validation completed | "
+                "analysis_id=%s | complete=%s | "
+                "coverage=%.2f%% | findings=%s | "
+                "valid_assessments=%s | unresolved=%s"
+            ),
+            analysis_id,
+            risk_coverage.is_complete,
+            risk_coverage.coverage_percentage,
+            risk_coverage.total_findings,
+            risk_coverage.valid_assessments,
+            risk_coverage.unresolved_review_count,
+        )
+
         # --------------------------------------------------
         # 5.1 Validate the represented company
         # --------------------------------------------------
@@ -330,6 +358,12 @@ async def run_contract_analysis(
             scored_risks
         )
 
+        # 5.5 Build the deterministic risk register.
+        risk_register = build_risk_register(
+            understanding=understanding,
+            evidence_validation=evidence_validation,
+        )
+
         # --------------------------------------------------
         # 9. Assemble the final analysis result
         # --------------------------------------------------
@@ -343,9 +377,13 @@ async def run_contract_analysis(
 
             "party_validation": party_validation.model_dump(),
 
+            "risk_coverage": risk_coverage.model_dump(),
+
             "evidence_validation": evidence_validation,
 
             "risk_summary": overall_risk,
+            
+            "risk_register": risk_register.model_dump(),
 
             "processing_metadata": {
                 "total_batches": batch_analysis["total_batches"],

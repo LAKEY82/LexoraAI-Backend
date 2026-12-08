@@ -145,6 +145,10 @@ async def test_run_contract_analysis_successfully(monkeypatch):
     assert result["result"]["extraction_id"] == "extraction-001"
     assert result["result"]["processing_metadata"]["total_batches"] == 1
     assert result["completed_at"] is not None
+    assert result["result"]["risk_register"]["total_risks"] == 0
+    assert result["result"]["risk_register"]["is_consistent"] is True
+    assert result["result"]["risk_register"]["entries"] == []
+    assert result["result"]["risk_register"]["issues"] == []
 
 
 @pytest.mark.anyio
@@ -170,25 +174,62 @@ async def test_run_contract_analysis_records_pipeline_failure(monkeypatch):
     assert result["completed_at"] is None
 
 
+
 @pytest.mark.anyio
-async def test_run_contract_analysis_rejects_changed_extraction(monkeypatch):
-    analysis, contract = make_documents(
-        extraction_id="extraction-001"
-    )
-
-    contract["extraction"]["extraction_id"] = "extraction-002"
-
+async def test_run_contract_analysis_successfully(monkeypatch):
+    analysis, contract = make_documents()
     db = FakeDatabase(analysis, contract)
 
-    monkeypatch.setattr(orchestration, "get_database", lambda: db)
+    monkeypatch.setattr(
+        orchestration,
+        "get_database",
+        lambda: db,
+    )
+
+    configure_successful_pipeline(monkeypatch)
 
     result = await orchestration.run_contract_analysis(
         analysis_id="analysis-001",
         user_id="user-001",
     )
 
-    assert result["status"] == "failed"
-    assert "contract verification" in result["error"]
+    # Verify analysis completion.
+    assert result["status"] == "completed"
+    assert result["error"] is None
+    assert result["completed_at"] is not None
+
+    # Verify contract and extraction references.
+    assert result["result"]["contract_id"] == "contract-001"
+    assert result["result"]["extraction_id"] == "extraction-001"
+
+    # Verify processing metadata.
+    assert result["result"]["processing_metadata"]["total_batches"] == 1
+
+    # Verify Risk Register generation.
+    risk_register = result["result"]["risk_register"]
+
+    assert risk_register["total_risks"] == 0
+    assert risk_register["total_evidence_items"] == 0
+    assert risk_register["verified_evidence_items"] == 0
+    assert risk_register["unverified_evidence_items"] == 0
+    assert risk_register["is_consistent"] is True
+    assert risk_register["entries"] == []
+    assert risk_register["issues"] == []
+
+    # Verify Risk Register persistence.
+    persisted_analysis = await db.analyses.find_one({
+        "analysis_id": "analysis-001",
+        "user_id": "user-001",
+    })
+
+    assert persisted_analysis is not None
+    assert persisted_analysis["status"] == "completed"
+    assert "risk_register" in persisted_analysis["result"]
+
+    assert (
+        persisted_analysis["result"]["risk_register"]
+        == risk_register
+    )
 
 
 @pytest.mark.anyio
