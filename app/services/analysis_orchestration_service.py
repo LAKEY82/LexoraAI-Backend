@@ -32,6 +32,10 @@ from app.services.party_validation_service import (
 )
 from app.services.risk_register_service import build_risk_register
 
+from app.services.conflict_intelligence_service import (
+    build_conflict_report,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -323,6 +327,32 @@ async def run_contract_analysis(
             understanding=understanding,
         )
 
+                # --------------------------------------------------
+        # 6.1 Build the deterministic Conflict Intelligence report
+        # --------------------------------------------------
+
+        conflict_report = build_conflict_report(
+            understanding=understanding,
+            evidence_validation=evidence_validation,
+        )
+
+        logger.info(
+            (
+                "Conflict Intelligence completed | "
+                "analysis_id=%s | conflicts=%s | "
+                "claims=%s | verified=%s | "
+                "unverified=%s | unresolved=%s | "
+                "issues=%s"
+            ),
+            analysis_id,
+            conflict_report.total_conflicts,
+            conflict_report.total_claims,
+            conflict_report.verified_claims,
+            conflict_report.unverified_claims,
+            conflict_report.unresolved_conflicts,
+            conflict_report.total_issues,
+        )
+
         # --------------------------------------------------
         # 7. Attach evidence verification to risks
         # --------------------------------------------------
@@ -397,6 +427,8 @@ async def run_contract_analysis(
                     "total_source_blocks"
                 ],
             },
+            
+            "conflict_report": conflict_report.model_dump(),
         }
 
         # --------------------------------------------------

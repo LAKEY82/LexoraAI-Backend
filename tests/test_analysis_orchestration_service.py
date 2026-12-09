@@ -150,6 +150,21 @@ async def test_run_contract_analysis_successfully(monkeypatch):
     assert result["result"]["risk_register"]["entries"] == []
     assert result["result"]["risk_register"]["issues"] == []
 
+    # Verify Conflict Intelligence generation.
+    conflict_report = result["result"]["conflict_report"]
+
+    assert conflict_report["total_conflicts"] == 0
+    assert conflict_report["total_claims"] == 0
+    assert conflict_report["verified_claims"] == 0
+    assert conflict_report["unverified_claims"] == 0
+    assert conflict_report["unresolved_conflicts"] == 0
+    assert conflict_report["total_issues"] == 0
+    assert conflict_report["error_count"] == 0
+    assert conflict_report["warning_count"] == 0
+    assert conflict_report["is_consistent"] is True
+    assert conflict_report["entries"] == []
+    assert conflict_report["issues"] == []
+
 
 @pytest.mark.anyio
 async def test_run_contract_analysis_records_pipeline_failure(monkeypatch):
@@ -176,7 +191,7 @@ async def test_run_contract_analysis_records_pipeline_failure(monkeypatch):
 
 
 @pytest.mark.anyio
-async def test_run_contract_analysis_successfully(monkeypatch):
+async def test_run_contract_analysis_persists_reports(monkeypatch):
     analysis, contract = make_documents()
     db = FakeDatabase(analysis, contract)
 
@@ -216,6 +231,21 @@ async def test_run_contract_analysis_successfully(monkeypatch):
     assert risk_register["entries"] == []
     assert risk_register["issues"] == []
 
+    # Verify Conflict Intelligence generation.
+    conflict_report = result["result"]["conflict_report"]
+
+    assert conflict_report["total_conflicts"] == 0
+    assert conflict_report["total_claims"] == 0
+    assert conflict_report["verified_claims"] == 0
+    assert conflict_report["unverified_claims"] == 0
+    assert conflict_report["unresolved_conflicts"] == 0
+    assert conflict_report["total_issues"] == 0
+    assert conflict_report["error_count"] == 0
+    assert conflict_report["warning_count"] == 0
+    assert conflict_report["is_consistent"] is True
+    assert conflict_report["entries"] == []
+    assert conflict_report["issues"] == []
+
     # Verify Risk Register persistence.
     persisted_analysis = await db.analyses.find_one({
         "analysis_id": "analysis-001",
@@ -229,6 +259,14 @@ async def test_run_contract_analysis_successfully(monkeypatch):
     assert (
         persisted_analysis["result"]["risk_register"]
         == risk_register
+    )
+
+    # Verify Conflict Intelligence persistence.
+    assert "conflict_report" in persisted_analysis["result"]
+
+    assert (
+        persisted_analysis["result"]["conflict_report"]
+        == conflict_report
     )
 
 

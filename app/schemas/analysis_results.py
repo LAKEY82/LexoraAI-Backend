@@ -583,6 +583,96 @@ class ProcessingMetadata(StrictBaseModel):
     total_source_blocks: int = Field(ge=0)
 
 
+class ConflictReportIssue(StrictBaseModel):
+    """A structural or evidence-related conflict report issue."""
+
+    code: str
+
+    message: str
+
+    severity: Literal["warning", "error"]
+
+    conflict_index: int | None = Field(
+        default=None,
+        ge=0,
+    )
+
+    claim_index: int | None = Field(
+        default=None,
+        ge=0,
+    )
+
+
+class ConflictClaimReport(StrictBaseModel):
+    """One original claim involved in a reported conflict."""
+
+    field_name: str
+
+    value: str
+
+    explanation: str
+
+    source_quote: str
+
+    source_location: str
+
+    evidence_verification: EvidenceValidationItem | None = None
+
+
+class ConflictReportEntry(StrictBaseModel):
+    """Structured report for one AI-identified conflict."""
+
+    conflict_index: int = Field(ge=0)
+
+    field_name: str
+
+    description: str
+
+    resolution_status: Literal[
+        "unresolved",
+        "resolved",
+        "requires_human_review",
+    ]
+
+    conflicting_values: list[ConflictClaimReport] = Field(
+        default_factory=list
+    )
+
+    consistency_issues: list[ConflictReportIssue] = Field(
+        default_factory=list
+    )
+
+
+class ConflictReport(StrictBaseModel):
+    """Deterministic structural and evidence report for conflicts."""
+
+    total_conflicts: int = Field(ge=0)
+
+    total_claims: int = Field(ge=0)
+
+    verified_claims: int = Field(ge=0)
+
+    unverified_claims: int = Field(ge=0)
+
+    unresolved_conflicts: int = Field(ge=0)
+
+    total_issues: int = Field(ge=0)
+
+    error_count: int = Field(ge=0)
+
+    warning_count: int = Field(ge=0)
+
+    is_consistent: bool
+
+    entries: list[ConflictReportEntry] = Field(
+        default_factory=list
+    )
+
+    issues: list[ConflictReportIssue] = Field(
+        default_factory=list
+    )
+
+
 class AnalysisResult(StrictBaseModel):
     """
     Complete, validated result returned by the analysis pipeline.
@@ -606,6 +696,8 @@ class AnalysisResult(StrictBaseModel):
     risk_coverage: RiskCoverageReport | None = None
     
     risk_register: RiskRegisterReport | None = None
+
+    conflict_report: ConflictReport | None = None
 
 
 class UnderstandingBatchResult(StrictBaseModel):
