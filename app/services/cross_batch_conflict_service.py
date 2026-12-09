@@ -221,6 +221,7 @@ def collect_cross_batch_claims(
     return claims
 
 
+
 def validate_conflict_evidence(
     conflicts: list,
     source_claims: list[dict],
@@ -230,13 +231,13 @@ def validate_conflict_evidence(
     values, quotations, or locations.
 
     Every returned claim must match an original source-backed
-    claim, and each conflict must span at least two batches.
+    claim. A conflict must contain at least two distinct values
+    supported by claims from non-overlapping batch sets.
     """
 
     source_index = {}
 
     for claim in source_claims:
-
         key = _claim_key(claim)
 
         source_index.setdefault(key, set()).add(
@@ -246,15 +247,11 @@ def validate_conflict_evidence(
     validated_conflicts = []
 
     for conflict in conflicts:
-
-        matched_batch_indexes = set()
+        matched_claims = []
         matched_values = set()
 
         for claim in conflict.conflicting_values:
-
-            key = _claim_key(
-                claim.model_dump()
-            )
+            key = _claim_key(claim.model_dump())
 
             matching_batches = source_index.get(key)
 
@@ -264,16 +261,14 @@ def validate_conflict_evidence(
                     "that does not match an original batch claim."
                 )
 
-            matched_batch_indexes.update(matching_batches)
+            matched_claims.append({
+                "key": key,
+                "batch_indexes": matching_batches,
+                "value": _normalise_text(claim.value),
+            })
 
             matched_values.add(
                 _normalise_text(claim.value)
-            )
-
-        if len(matched_batch_indexes) < 2:
-            raise ValueError(
-                "A cross-batch conflict must contain evidence "
-                "from at least two different batches."
             )
 
         if len(matched_values) < 2:
@@ -282,9 +277,38 @@ def validate_conflict_evidence(
                 "two distinct values."
             )
 
+        # Require two distinct claims with different values
+        # whose possible source batches do not overlap.
+        has_independent_cross_batch_evidence = False
+
+        for index, first_claim in enumerate(matched_claims):
+            for second_claim in matched_claims[index + 1:]:
+                if first_claim["value"] == second_claim["value"]:
+                    continue
+
+                if first_claim["key"] == second_claim["key"]:
+                    continue
+
+                if first_claim["batch_indexes"].isdisjoint(
+                    second_claim["batch_indexes"]
+                ):
+                    has_independent_cross_batch_evidence = True
+                    break
+
+            if has_independent_cross_batch_evidence:
+                break
+
+        if not has_independent_cross_batch_evidence:
+            raise ValueError(
+                "A cross-batch conflict must contain distinct "
+                "claims with different values supported by "
+                "non-overlapping source batches."
+            )
+
         validated_conflicts.append(conflict)
 
     return validated_conflicts
+
 
 
 async def detect_cross_batch_conflicts(
@@ -345,16 +369,34 @@ async def detect_cross_batch_conflicts(
         ai_response
     )
 
-    validated_conflicts = validate_conflict_evidence(
-        conflicts=validated_result.conflicts,
-        source_claims=claims,
-    )
+    # Check each AI conflict on its own. One conflict that fails
+    # the evidence rules (for example, both claims come from the
+    # same batch) is dropped; it must not fail the whole analysis.
+    validated_conflicts = []
+    rejected_count = 0
+
+    for conflict in validated_result.conflicts:
+        try:
+            validated_conflicts.extend(
+                validate_conflict_evidence(
+                    conflicts=[conflict],
+                    source_claims=claims,
+                )
+            )
+        except ValueError as exc:
+            rejected_count += 1
+            logger.warning(
+                "Rejected cross-batch conflict | field=%s | reason=%s",
+                conflict.field_name,
+                exc,
+            )
 
     logger.info(
         "Cross-batch conflict detection completed | "
-        "claims=%s | conflicts=%s",
+        "claims=%s | conflicts=%s | rejected=%s",
         len(claims),
         len(validated_conflicts),
+        rejected_count,
     )
 
     return [

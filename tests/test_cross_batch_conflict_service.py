@@ -248,11 +248,69 @@ def test_conflict_must_span_multiple_batches():
 
     with pytest.raises(
         ValueError,
-        match="at least two different batches",
+        match="two distinct values",
     ):
         service.validate_conflict_evidence(
             conflicts=[conflict],
             source_claims=claims,
+        )
+
+
+def test_duplicate_claim_across_batches_cannot_fake_cross_batch_conflict():
+
+    claims = service.collect_cross_batch_claims(
+        sample_batch_analysis()
+    )
+
+    from app.schemas.analysis_results import ContractConflict
+
+    # The 12-month claim appears in both batches.
+    duplicated_claim = {
+        **claims[0],
+        "batch_index": 1,
+    }
+
+    # The 24-month claim is also assigned to batch 0.
+    # Therefore, the possible origins overlap:
+    # 12 months -> batches {0, 1}
+    # 24 months -> batch {0}
+    source_claims = [
+        claims[0],
+        duplicated_claim,
+        {
+            **claims[1],
+            "batch_index": 0,
+        },
+    ]
+
+    conflict = ContractConflict(
+        field_name="contract_duration",
+        description="Two different contract durations appear.",
+        conflicting_values=[
+            {
+                "field_name": "contract_duration",
+                "value": "12 months",
+                "explanation": "The first claim specifies 12 months.",
+                "source_quote": claims[0]["source_quote"],
+                "source_location": claims[0]["source_location"],
+            },
+            {
+                "field_name": "contract_duration",
+                "value": "24 months",
+                "explanation": "The second claim specifies 24 months.",
+                "source_quote": claims[1]["source_quote"],
+                "source_location": claims[1]["source_location"],
+            },
+        ],
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="non-overlapping source batches",
+    ):
+        service.validate_conflict_evidence(
+            conflicts=[conflict],
+            source_claims=source_claims,
         )
 
 
@@ -319,3 +377,65 @@ def test_detect_cross_batch_conflicts(monkeypatch):
     assert len(result) == 1
     assert result[0]["field_name"] == "contract_duration"
     assert len(result[0]["conflicting_values"]) == 2
+
+
+def test_detect_drops_invalid_conflicts_and_keeps_valid_ones(monkeypatch):
+    analysis = sample_batch_analysis()
+
+    valid_conflict = {
+        "field_name": "contract_duration",
+        "description": "Two provisions set different durations.",
+        "resolution_status": "requires_human_review",
+        "conflicting_values": [
+            {
+                "field_name": "contract_duration",
+                "value": "12 months",
+                "explanation": "First provision.",
+                "source_quote": (
+                    "The initial term of this Agreement "
+                    "shall be twelve (12) months."
+                ),
+                "source_location": "Page 4, Clause 2.1",
+            },
+            {
+                "field_name": "contract_duration",
+                "value": "24 months",
+                "explanation": "Second provision.",
+                "source_quote": (
+                    "The term of this Agreement "
+                    "shall be twenty-four (24) months."
+                ),
+                "source_location": "Page 11, Clause 18.1",
+            },
+        ],
+    }
+
+    # Cites the same 12-month claim twice: not a real
+    # cross-batch conflict, so it must be dropped.
+    invalid_conflict = {
+        **valid_conflict,
+        "field_name": "initial_term",
+        "conflicting_values": [
+            valid_conflict["conflicting_values"][0],
+            valid_conflict["conflicting_values"][0],
+        ],
+    }
+
+    async def fake_generate_ai_response(**kwargs):
+        return {"conflicts": [invalid_conflict, valid_conflict]}
+
+    monkeypatch.setattr(
+        service,
+        "generate_ai_response",
+        fake_generate_ai_response,
+    )
+
+    result = asyncio.run(
+        service.detect_cross_batch_conflicts(
+            batch_analysis=analysis,
+            contract_name="agreement.pdf",
+        )
+    )
+
+    assert len(result) == 1
+    assert result[0]["field_name"] == "contract_duration"
