@@ -42,6 +42,7 @@ class AnalysisProgress(BaseModel):
         "queued",
         "contract_verification",
         "batch_understanding",
+        "cross_batch_conflict_detection",
         "understanding_synthesis",
         "evidence_validation",
         "risk_scoring",
@@ -52,7 +53,7 @@ class AnalysisProgress(BaseModel):
     stage_label: str = "Waiting to start"
 
     completed_stages: int = Field(default=0, ge=0)
-    total_stages: int = Field(default=5, ge=1)
+    total_stages: int = Field(default=6, ge=1)
 
     percentage: int = Field(default=0, ge=0, le=100)
 

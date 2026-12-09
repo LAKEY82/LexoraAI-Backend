@@ -12,6 +12,11 @@ def use_provider(monkeypatch, provider: str):
     monkeypatch.setattr(
         service.settings, "OPENROUTER_CHAT_REASONING_EFFORT", "low"
     )
+    monkeypatch.setattr(service.settings, "GROQ_MODEL", "groq-test")
+    monkeypatch.setattr(service.settings, "GROQ_REASONING_EFFORT", "low")
+    # No fallback unless a test turns it on, so the real .env
+    # keys never change what these tests do.
+    monkeypatch.setattr(service.settings, "LLM_FALLBACK_PROVIDERS", "")
 
 
 def build(schema=None):
@@ -187,6 +192,132 @@ async def test_retry_gives_up_after_all_waits(monkeypatch):
     )
 
     with pytest.raises(service.OpenRouterError, match="status 503"):
+        await service.generate_ai_response("system", "user")
+
+    assert len(calls) == attempts
+
+
+def test_groq_payload(monkeypatch):
+    use_provider(monkeypatch, "groq")
+
+    config = service.get_provider_config()
+    payload = build(ContractUnderstanding.model_json_schema())
+
+    assert config["url"] == service.GROQ_URL
+    assert payload["model"] == "groq-test"
+    assert payload["reasoning_effort"] == "low"
+    assert "reasoning" not in payload
+    assert "provider" not in payload
+    # Groq strict mode needs every field required; ours are not.
+    assert payload["response_format"]["json_schema"]["strict"] is False
+    assert "$ref" not in str(payload["response_format"])
+
+
+def ok_response(content="hello"):
+    return FakeResponse(200, {
+        "choices": [{"message": {"content": content}, "finish_reason": "stop"}]
+    })
+
+
+def enable_groq_fallback(monkeypatch):
+    monkeypatch.setattr(service.settings, "GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(service.settings, "GROQ_API_KEY", "groq-key")
+    monkeypatch.setattr(service.settings, "LLM_FALLBACK_PROVIDERS", "groq")
+    monkeypatch.setattr(service.asyncio, "sleep", no_sleep)
+
+
+@pytest.mark.anyio
+async def test_falls_back_to_groq_when_gemini_is_overloaded(monkeypatch):
+    use_provider(monkeypatch, "gemini")
+    enable_groq_fallback(monkeypatch)
+
+    # With a fallback left, the provider gets one short retry
+    # (2 tries), not the full set of waits.
+    calls = []
+    monkeypatch.setattr(
+        service.httpx, "AsyncClient",
+        fake_client(
+            [FakeResponse(503), FakeResponse(503)]
+            + [ok_response("from groq")],
+            calls,
+        )
+    )
+
+    assert await service.generate_ai_response("system", "user") == "from groq"
+    assert [c["model"] for c in calls] == ["gemini-test"] * 2 + ["groq-test"]
+
+
+@pytest.mark.anyio
+async def test_falls_back_to_another_gemini_model_first(monkeypatch):
+    use_provider(monkeypatch, "gemini")
+    enable_groq_fallback(monkeypatch)
+    monkeypatch.setattr(
+        service.settings,
+        "LLM_FALLBACK_PROVIDERS",
+        # The primary model is listed again: it must be skipped.
+        "gemini:gemini-test, gemini:gemini-other, groq",
+    )
+
+    calls = []
+    monkeypatch.setattr(
+        service.httpx, "AsyncClient",
+        fake_client(
+            [FakeResponse(503), FakeResponse(503), ok_response("other")],
+            calls,
+        )
+    )
+
+    assert await service.generate_ai_response("system", "user") == "other"
+    assert [c["model"] for c in calls] == [
+        "gemini-test", "gemini-test", "gemini-other"
+    ]
+
+
+def test_fallback_entries_accept_models_with_slashes(monkeypatch):
+    monkeypatch.setattr(
+        service.settings,
+        "LLM_FALLBACK_PROVIDERS",
+        "Groq:openai/gpt-oss-20b, ,openrouter",
+    )
+
+    assert service.get_fallback_providers() == [
+        ("groq", "openai/gpt-oss-20b"),
+        ("openrouter", None),
+    ]
+
+
+@pytest.mark.anyio
+async def test_no_fallback_for_non_availability_errors(monkeypatch):
+    use_provider(monkeypatch, "gemini")
+    enable_groq_fallback(monkeypatch)
+
+    calls = []
+    monkeypatch.setattr(
+        service.httpx, "AsyncClient",
+        fake_client([FakeResponse(400)], calls)
+    )
+
+    # A rejected request would fail the same way on Groq.
+    with pytest.raises(service.OpenRouterError, match="status 400"):
+        await service.generate_ai_response("system", "user")
+
+    assert len(calls) == 1
+
+
+@pytest.mark.anyio
+async def test_fallback_without_key_is_skipped(monkeypatch):
+    use_provider(monkeypatch, "gemini")
+    enable_groq_fallback(monkeypatch)
+    monkeypatch.setattr(service.settings, "GROQ_API_KEY", "")
+
+    attempts = len(service.RETRY_WAIT_SECONDS) + 1
+    calls = []
+    monkeypatch.setattr(
+        service.httpx, "AsyncClient",
+        fake_client([FakeResponse(503) for _ in range(attempts)], calls)
+    )
+
+    with pytest.raises(service.ProviderUnavailableError, match="Gemini"):
         await service.generate_ai_response("system", "user")
 
     assert len(calls) == attempts

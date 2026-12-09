@@ -55,7 +55,24 @@ class Settings(BaseSettings):
     # Thinking budget: "none", "low", "medium" or "high".
     # "none" turns thinking off on Flash models; "" sends nothing.
     GEMINI_REASONING_EFFORT: str = "low"
+    # Groq (console.groq.com key), OpenAI-compatible endpoint.
     GROQ_API_KEY: str = ""
+    GROQ_MODEL: str = "openai/gpt-oss-120b"
+    # gpt-oss models accept "low", "medium" or "high"; "" sends nothing.
+    GROQ_REASONING_EFFORT: str = "low"
+
+    # Tried in order when LLM_PROVIDER is unavailable (rate limited,
+    # overloaded, timed out). Comma-separated "provider" or
+    # "provider:model" entries. Each Gemini model has its own
+    # capacity, so another Gemini model is the best first fallback.
+    # Groq's free tier allows only ~8,000 tokens a minute, so it is
+    # last. Providers without a key are skipped.
+    LLM_FALLBACK_PROVIDERS: str = (
+        "gemini:gemini-3.5-flash,"
+        "gemini:gemini-3.1-flash-lite,"
+        "groq"
+    )
+
     LLM_TIMEOUT_SECONDS: float = 60.0
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")

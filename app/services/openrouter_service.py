@@ -17,7 +17,9 @@ GEMINI_URL = (
     "/v1beta/openai/chat/completions"
 )
 
-SUPPORTED_PROVIDERS = ("gemini", "openrouter")
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+SUPPORTED_PROVIDERS = ("gemini", "openrouter", "groq")
 
 # Rate limited (429) or overloaded (503): usually temporary, so wait
 # and resend. One wait per extra try, in seconds.
@@ -38,6 +40,19 @@ class OpenRouterError(Exception):
 
 # Provider-neutral name for new code.
 AIProviderError = OpenRouterError
+
+
+class ProviderUnavailableError(OpenRouterError):
+    """
+    The provider could not serve the request right now (rate limited,
+    overloaded, server error, timeout or no connection). Another
+    provider may still work, so this triggers the fallback.
+    """
+    pass
+
+
+def _is_unavailable_status(status_code: int) -> bool:
+    return status_code in RETRYABLE_STATUS_CODES or status_code >= 500
 
 
 def inline_schema_refs(schema: dict) -> dict:
@@ -87,13 +102,37 @@ def inline_schema_refs(schema: dict) -> dict:
     return resolve(schema)
 
 
-def get_provider_config() -> dict:
+def get_provider_config(
+    provider: str | None = None,
+    model: str | None = None,
+) -> dict:
     """
-    Return the URL, key, model and display name for the
-    configured provider.
+    Return the URL, key, model and display name for a provider:
+    the one named, or LLM_PROVIDER when none is given. A model
+    given here replaces the provider's configured model.
     """
 
-    provider = settings.LLM_PROVIDER.strip().lower()
+    config = _base_provider_config(provider)
+
+    if model:
+        config["model"] = model
+
+    return config
+
+
+def _base_provider_config(provider: str | None) -> dict:
+    requested = provider if provider is not None else settings.LLM_PROVIDER
+    provider = requested.strip().lower()
+
+    if provider == "groq":
+        return {
+            "provider": "groq",
+            "name": "Groq",
+            "url": GROQ_URL,
+            "api_key": settings.GROQ_API_KEY,
+            "model": settings.GROQ_MODEL,
+            "reasoning_effort": settings.GROQ_REASONING_EFFORT,
+        }
 
     if provider == "gemini":
         return {
@@ -116,9 +155,32 @@ def get_provider_config() -> dict:
         }
 
     raise OpenRouterError(
-        f"Unsupported LLM_PROVIDER {settings.LLM_PROVIDER!r}. "
+        f"Unsupported AI provider {requested!r}. "
         f"Use one of: {', '.join(SUPPORTED_PROVIDERS)}."
     )
+
+
+def get_fallback_providers() -> list[tuple[str, str | None]]:
+    """
+    (provider, model) pairs to try after LLM_PROVIDER, in order.
+
+    Entries are "provider" (its configured model) or
+    "provider:model", e.g. "gemini:gemini-3.5-flash,groq".
+    Model ids may contain "/" (e.g. "groq:openai/gpt-oss-20b").
+    """
+
+    fallbacks = []
+
+    for entry in settings.LLM_FALLBACK_PROVIDERS.split(","):
+        entry = entry.strip()
+
+        if not entry:
+            continue
+
+        provider, _, model = entry.partition(":")
+        fallbacks.append((provider.strip().lower(), model.strip() or None))
+
+    return fallbacks
 
 
 def build_payload(
@@ -155,7 +217,7 @@ def build_payload(
     effort = config["reasoning_effort"]
 
     if effort:
-        if config["provider"] == "gemini":
+        if config["provider"] in ("gemini", "groq"):
             payload["reasoning_effort"] = effort
         else:
             payload["reasoning"] = {"effort": effort}
@@ -164,14 +226,18 @@ def build_payload(
     if response_schema is not None:
         schema = response_schema
 
-        if config["provider"] == "gemini":
+        if config["provider"] in ("gemini", "groq"):
             schema = inline_schema_refs(response_schema)
 
         payload["response_format"] = {
             "type": "json_schema",
             "json_schema": {
                 "name": "contract_analysis",
-                "strict": True,
+                # Groq's strict mode requires every field to be
+                # required, which our optional fields break. Without
+                # it the schema is followed best-effort, and the
+                # callers validate the result with Pydantic anyway.
+                "strict": config["provider"] != "groq",
                 "schema": schema
             }
         }
@@ -192,8 +258,71 @@ async def generate_ai_response(
     temperature: float = 0.2,
     max_tokens: int = 4000
 ) -> dict | str:
+    """
+    Call LLM_PROVIDER. If it is unavailable (rate limited,
+    overloaded, server error, timeout), try each provider in
+    LLM_FALLBACK_PROVIDERS in order. Other errors, such as a
+    rejected request or invalid JSON, are raised immediately.
+    """
 
-    config = get_provider_config()
+    configs = [get_provider_config()]
+    used = {(configs[0]["provider"], configs[0]["model"])}
+
+    for provider, model in get_fallback_providers():
+        config = get_provider_config(provider, model)
+        identity = (config["provider"], config["model"])
+
+        # A fallback without a key is simply not set up.
+        if config["api_key"] and config["model"] and identity not in used:
+            configs.append(config)
+            used.add(identity)
+
+    for index, config in enumerate(configs):
+        is_last = index == len(configs) - 1
+
+        try:
+            return await _call_provider(
+                config=config,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                response_schema=response_schema,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                # With another option left, retry once briefly and
+                # move on; only the last option waits the full time.
+                retry_waits=(
+                    RETRY_WAIT_SECONDS
+                    if is_last
+                    else RETRY_WAIT_SECONDS[:1]
+                ),
+            )
+
+        except ProviderUnavailableError as exc:
+            if is_last:
+                raise
+
+            next_config = configs[index + 1]
+
+            logger.warning(
+                "%s (%s) unavailable (%s); falling back to %s (%s)",
+                config["name"],
+                config["model"],
+                exc,
+                next_config["name"],
+                next_config["model"],
+            )
+
+
+async def _call_provider(
+    config: dict,
+    system_prompt: str,
+    user_prompt: str,
+    response_schema: dict | None,
+    temperature: float,
+    max_tokens: int,
+    retry_waits: tuple = RETRY_WAIT_SECONDS
+) -> dict | str:
+
     name = config["name"]
 
     if not config["api_key"]:
@@ -224,7 +353,7 @@ async def generate_ai_response(
 
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            for wait in (*RETRY_WAIT_SECONDS, None):
+            for wait in (*retry_waits, None):
                 response = await client.post(
                     config["url"],
                     headers=headers,
@@ -238,8 +367,9 @@ async def generate_ai_response(
                     break
 
                 logger.warning(
-                    "%s returned status %s, retrying in %ss",
+                    "%s (%s) returned status %s, retrying in %ss",
                     name,
+                    config["model"],
                     response.status_code,
                     wait,
                 )
@@ -255,7 +385,13 @@ async def generate_ai_response(
                 response.text[:500],
             )
             # Keep the full provider response out of public API errors.
-            raise OpenRouterError(
+            error_type = (
+                ProviderUnavailableError
+                if _is_unavailable_status(response.status_code)
+                else OpenRouterError
+            )
+
+            raise error_type(
                 f"{name} request failed with status {response.status_code}."
             )
 
@@ -305,10 +441,14 @@ async def generate_ai_response(
         return content
 
     except httpx.TimeoutException as exc:
-        raise OpenRouterError(f"{name} request timed out.") from exc
+        raise ProviderUnavailableError(
+            f"{name} request timed out."
+        ) from exc
 
     except httpx.RequestError as exc:
-        raise OpenRouterError(f"Could not connect to {name}.") from exc
+        raise ProviderUnavailableError(
+            f"Could not connect to {name}."
+        ) from exc
 
     except ValueError as exc:
         raise OpenRouterError(f"{name} returned an invalid response.") from exc

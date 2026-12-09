@@ -32,7 +32,7 @@ def create_analysis_document(
             "current_stage": "queued",
             "stage_label": "Waiting to start",
             "completed_stages": 0,
-            "total_stages": 5,
+            "total_stages": 6,
             "percentage": 0,
             "failed_stage": None,
         },
