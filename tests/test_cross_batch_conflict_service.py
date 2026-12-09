@@ -129,6 +129,107 @@ def test_collect_claims_includes_source_backed_observations():
     )
 
 
+def test_collect_claims_includes_batch_level_conflict_evidence():
+    analysis = sample_batch_analysis()
+
+    analysis["results"][0]["result"]["conflicts"] = [
+        {
+            "field_name": "payment_period",
+            "description": "Two provisions specify different payment periods.",
+            "resolution_status": "requires_human_review",
+            "conflicting_values": [
+                {
+                    "field_name": "payment_period",
+                    "value": "30 calendar days",
+                    "explanation": "The first provision specifies 30 days.",
+                    "source_quote": (
+                        "Undisputed invoices must be paid within "
+                        "thirty (30) calendar days."
+                    ),
+                    "source_location": "Page 5, Clause 4.2",
+                },
+                {
+                    "field_name": "payment_period",
+                    "value": "15 calendar days",
+                    "explanation": "The second provision specifies 15 days.",
+                    "source_quote": (
+                        "All outstanding invoices must be settled "
+                        "within fifteen (15) calendar days."
+                    ),
+                    "source_location": "Page 7, Clause 9.3",
+                },
+            ],
+        }
+    ]
+
+    claims = service.collect_cross_batch_claims(analysis)
+
+    payment_claims = [
+        claim
+        for claim in claims
+        if claim["field_name"] == "payment_period"
+    ]
+
+    assert len(payment_claims) == 2
+
+    assert payment_claims[0]["value"] == "30 calendar days"
+    assert payment_claims[1]["value"] == "15 calendar days"
+
+    assert payment_claims[0]["batch_index"] == 0
+    assert payment_claims[1]["batch_index"] == 0
+
+    assert payment_claims[0]["source_location"] == (
+        "Page 5, Clause 4.2"
+    )
+
+
+def test_batch_conflict_claims_are_deduplicated_against_existing_claims():
+    analysis = sample_batch_analysis()
+
+    existing_claim = analysis["results"][0]["result"]["identified_facts"][0]
+
+    analysis["results"][0]["result"]["conflicts"] = [
+        {
+            "field_name": "contract_duration",
+            "description": "Different contract durations appear.",
+            "resolution_status": "requires_human_review",
+            "conflicting_values": [
+                # The same evidence already collected as an
+                # identified fact: must not be added twice.
+                dict(existing_claim),
+                {
+                    "field_name": "contract_duration",
+                    "value": "6 months",
+                    "explanation": "A schedule specifies 6 months.",
+                    "source_quote": (
+                        "The pilot term shall be six (6) months."
+                    ),
+                    "source_location": "Page 4, Schedule 1",
+                },
+            ],
+        }
+    ]
+
+    claims = service.collect_cross_batch_claims(analysis)
+
+    batch_0_claims = [
+        claim
+        for claim in claims
+        if claim["batch_index"] == 0
+    ]
+
+    existing_matches = [
+        claim
+        for claim in batch_0_claims
+        if claim["source_quote"] == existing_claim["source_quote"]
+        and claim["source_location"] == existing_claim["source_location"]
+    ]
+
+    assert len(existing_matches) == 1
+    assert len(batch_0_claims) == 2
+    assert batch_0_claims[1]["value"] == "6 months"
+
+
 def test_incomplete_batch_analysis_is_rejected():
 
     analysis = sample_batch_analysis()

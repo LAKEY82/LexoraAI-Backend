@@ -212,6 +212,23 @@ def collect_cross_batch_claims(
                 source_location=observation.source_location,
             )
 
+        # ----------------------------------------------
+        # Source-backed claims from batch-level conflicts
+        # ----------------------------------------------
+
+        for conflict in validated_result.conflicts:
+            for claim in conflict.conflicting_values:
+                _add_claim(
+                    claims=claims,
+                    seen=seen,
+                    batch_index=batch_index,
+                    field_name=claim.field_name,
+                    value=claim.value,
+                    explanation=claim.explanation,
+                    source_quote=claim.source_quote,
+                    source_location=claim.source_location,
+                )
+
     logger.info(
         "Collected cross-batch claims | batches=%s | claims=%s",
         len(results),
