@@ -65,7 +65,10 @@ def make_documents(status="queued", extraction_id="extraction-001"):
     return analysis, contract
 
 
-def configure_successful_pipeline(monkeypatch):
+def configure_successful_pipeline(
+    monkeypatch,
+    cross_batch_conflicts=None,
+):
     batch_analysis = {
         "contract_id": "contract-001",
         "extraction_id": "extraction-001",
@@ -93,6 +96,14 @@ def configure_successful_pipeline(monkeypatch):
         orchestration,
         "analyze_understanding_batches",
         AsyncMock(return_value=batch_analysis),
+    )
+
+    monkeypatch.setattr(
+        orchestration,
+        "detect_cross_batch_conflicts",
+        AsyncMock(
+            return_value=cross_batch_conflicts or []
+        ),
     )
 
     monkeypatch.setattr(
@@ -296,3 +307,75 @@ async def test_run_contract_analysis_rejects_already_processing(monkeypatch):
             analysis_id="analysis-001",
             user_id="user-001",
         )
+
+
+@pytest.mark.anyio
+async def test_cross_batch_conflicts_are_merged_before_evidence_validation(
+    monkeypatch,
+):
+    analysis, contract = make_documents()
+    db = FakeDatabase(analysis, contract)
+
+    cross_batch_conflicts = [
+        {
+            "field_name": "initial_term",
+            "description": "The contract specifies inconsistent initial terms.",
+            "conflicting_values": [
+                {
+                    "field_name": "initial_term",
+                    "value": "12 months",
+                    "explanation": "The initial term is twelve months.",
+                    "source_quote": "The initial term shall be 12 months.",
+                    "source_location": "Clause 2.1",
+                },
+                {
+                    "field_name": "initial_term",
+                    "value": "24 months",
+                    "explanation": "The initial term is twenty-four months.",
+                    "source_quote": "The initial term shall be 24 months.",
+                    "source_location": "Clause 18.1",
+                },
+            ],
+            "resolution_status": "requires_human_review",
+        }
+    ]
+
+    monkeypatch.setattr(
+        orchestration,
+        "get_database",
+        lambda: db,
+    )
+
+    configure_successful_pipeline(
+        monkeypatch,
+        cross_batch_conflicts=cross_batch_conflicts,
+    )
+
+    result = await orchestration.run_contract_analysis(
+        analysis_id="analysis-001",
+        user_id="user-001",
+    )
+
+    assert result["status"] == "completed"
+
+    # The detector received the batch results.
+    orchestration.detect_cross_batch_conflicts.assert_awaited_once()
+
+    # Evidence validation received the merged conflicts,
+    # not only the (empty) synthesized conflicts.
+    evidence_call = orchestration.validate_contract_evidence.await_args
+    validated_understanding = evidence_call.kwargs["understanding"]
+
+    assert validated_understanding["conflicts"] == cross_batch_conflicts
+
+    # The merged conflict is saved and reported.
+    assert (
+        result["result"]["understanding"]["conflicts"]
+        == cross_batch_conflicts
+    )
+    assert result["result"]["conflict_report"]["total_conflicts"] == 1
+    assert result["result"]["conflict_report"]["total_claims"] == 2
+
+    # Six-stage progress is reported on completion.
+    assert result["progress"]["completed_stages"] == 6
+    assert result["progress"]["total_stages"] == 6

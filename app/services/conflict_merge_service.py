@@ -6,13 +6,13 @@ from typing import Any
 
 
 def _normalize(value: Any) -> str:
-    """Normalize text for deterministic comparison."""
     if value is None:
         return ""
 
     text = unicodedata.normalize("NFKC", str(value))
     text = text.casefold()
     text = re.sub(r"\s+", " ", text)
+
     return text.strip()
 
 
@@ -24,18 +24,36 @@ def _claim_key(claim: dict) -> tuple[str, str, str]:
     )
 
 
-def _conflict_key(conflict: dict) -> str:
-    """
-    A field can only have one correct value, so every disagreement
-    about the same field is one conflict. Keying on the value set
-    would split one conflict in two when each source saw only part
-    of it (e.g. synthesis found "12 months", a batch found "24 months").
-    """
-    return _normalize(conflict.get("field_name"))
+def _conflict_identity(conflict: dict) -> tuple[str, tuple[str, ...]]:
+    values = {
+        _normalize(claim.get("value"))
+        for claim in conflict.get("conflicting_values", [])
+        if _normalize(claim.get("value"))
+    }
+
+    return (
+        _normalize(conflict.get("field_name")),
+        tuple(sorted(values)),
+    )
+
+
+def _has_shared_evidence(first: dict, second: dict) -> bool:
+    first_claims = {
+        _claim_key(claim)
+        for claim in first.get("conflicting_values", [])
+        if isinstance(claim, dict)
+    }
+
+    second_claims = {
+        _claim_key(claim)
+        for claim in second.get("conflicting_values", [])
+        if isinstance(claim, dict)
+    }
+
+    return bool(first_claims.intersection(second_claims))
 
 
 def _merge_claims(existing: list[dict], incoming: list[dict]) -> list[dict]:
-    """Union claims without discarding distinct source evidence."""
     merged = []
     seen = set()
 
@@ -55,10 +73,6 @@ def _merge_claims(existing: list[dict], incoming: list[dict]) -> list[dict]:
 
 
 def _merge_resolution_status(existing: str, incoming: str) -> str:
-    """
-    Preserve a resolved status only when both records agree.
-    Conflicting status assessments require human review.
-    """
     if existing == incoming:
         return existing
 
@@ -70,10 +84,14 @@ def merge_contract_conflicts(
     cross_batch_conflicts: list[dict] | None,
 ) -> list[dict]:
     """
-    Merge cross-batch conflicts into synthesized conflicts.
+    Conservatively merge conflict records.
 
-    Records about the same normalized field name are merged into one
-    conflict, and their source claims are combined.
+    Records are merged only when:
+    - Their normalized field names match.
+    - Their sets of conflicting values match.
+    - At least one source-backed claim is identical.
+
+    Similar records without shared source evidence remain separate.
     """
     merged = [
         deepcopy(conflict)
@@ -81,34 +99,35 @@ def merge_contract_conflicts(
         if isinstance(conflict, dict)
     ]
 
-    index_by_key = {
-        _conflict_key(conflict): index
-        for index, conflict in enumerate(merged)
-    }
-
     for incoming in cross_batch_conflicts or []:
         if not isinstance(incoming, dict):
             continue
 
         incoming_copy = deepcopy(incoming)
-        key = _conflict_key(incoming_copy)
+        incoming_identity = _conflict_identity(incoming_copy)
 
-        if key not in index_by_key:
-            index_by_key[key] = len(merged)
+        matching_record = None
+
+        for existing in merged:
+            if _conflict_identity(existing) != incoming_identity:
+                continue
+
+            if not _has_shared_evidence(existing, incoming_copy):
+                continue
+
+            matching_record = existing
+            break
+
+        if matching_record is None:
             merged.append(incoming_copy)
             continue
 
-        existing = merged[index_by_key[key]]
-
-        existing_claims = existing.get("conflicting_values", [])
-        incoming_claims = incoming_copy.get("conflicting_values", [])
-
-        existing["conflicting_values"] = _merge_claims(
-            existing_claims,
-            incoming_claims,
+        matching_record["conflicting_values"] = _merge_claims(
+            matching_record.get("conflicting_values", []),
+            incoming_copy.get("conflicting_values", []),
         )
 
-        existing_status = existing.get(
+        existing_status = matching_record.get(
             "resolution_status",
             "requires_human_review",
         )
@@ -117,13 +136,16 @@ def merge_contract_conflicts(
             "requires_human_review",
         )
 
-        existing["resolution_status"] = _merge_resolution_status(
-            existing_status,
-            incoming_status,
+        matching_record["resolution_status"] = (
+            _merge_resolution_status(
+                existing_status,
+                incoming_status,
+            )
         )
 
-        # Keep the synthesized description when available.
-        if not existing.get("description"):
-            existing["description"] = incoming_copy.get("description", "")
+        if not matching_record.get("description"):
+            matching_record["description"] = (
+                incoming_copy.get("description", "")
+            )
 
     return merged

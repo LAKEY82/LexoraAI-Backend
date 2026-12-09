@@ -22,22 +22,38 @@ def make_conflict(claims, status="requires_human_review"):
 
 
 def test_merge_preserves_conflicts_from_both_sources():
+    shared_claim = make_claim(
+        "12 months",
+        "Initial term is 12 months.",
+        "Clause 2.1",
+    )
+
     synthesized = [
         make_conflict([
-            make_claim("12 months", "Initial term is 12 months.", "Clause 2.1")
+            shared_claim,
+            make_claim(
+                "24 months",
+                "Initial term is 24 months.",
+                "Clause 18.1",
+            ),
         ])
     ]
 
     cross_batch = [
         make_conflict([
-            make_claim("24 months", "Initial term is 24 months.", "Clause 18.1")
+            shared_claim,
+            make_claim(
+                "24 months",
+                "The initial term shall be 24 months.",
+                "Clause 18.1",
+            ),
         ])
     ]
 
     result = merge_contract_conflicts(synthesized, cross_batch)
 
     assert len(result) == 1
-    assert len(result[0]["conflicting_values"]) == 2
+    assert len(result[0]["conflicting_values"]) == 3
 
 
 def test_merge_deduplicates_identical_claims():
@@ -128,3 +144,38 @@ def test_merge_does_not_mutate_input_records():
 def test_merge_handles_empty_inputs():
     assert merge_contract_conflicts([], []) == []
     assert merge_contract_conflicts(None, None) == []
+
+def test_same_field_and_values_without_shared_evidence_remain_separate():
+    synthesized = [
+        make_conflict([
+            make_claim(
+                "12 months",
+                "The first term is 12 months.",
+                "Clause 2.1",
+            ),
+            make_claim(
+                "24 months",
+                "The first term is 24 months.",
+                "Clause 18.1",
+            ),
+        ])
+    ]
+
+    cross_batch = [
+        make_conflict([
+            make_claim(
+                "12 months",
+                "The renewal period is 12 months.",
+                "Clause 7.1",
+            ),
+            make_claim(
+                "24 months",
+                "The renewal period is 24 months.",
+                "Clause 19.1",
+            ),
+        ])
+    ]
+
+    result = merge_contract_conflicts(synthesized, cross_batch)
+
+    assert len(result) == 2

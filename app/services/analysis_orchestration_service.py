@@ -36,6 +36,14 @@ from app.services.conflict_intelligence_service import (
     build_conflict_report,
 )
 
+from app.services.cross_batch_conflict_service import (
+    detect_cross_batch_conflicts,
+)
+
+from app.services.conflict_merge_service import (
+    merge_contract_conflicts,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -78,7 +86,7 @@ async def update_analysis_progress(
                     "current_stage": current_stage,
                     "stage_label": stage_label,
                     "completed_stages": completed_stages,
-                    "total_stages": 5,
+                    "total_stages": 6,
                     "percentage": percentage,
                     "failed_stage": failed_stage,
                 },
@@ -148,7 +156,7 @@ async def run_contract_analysis(
                     "current_stage": "contract_verification",
                     "stage_label": "Verifying contract and extraction",
                     "completed_stages": 0,
-                    "total_stages": 5,
+                    "total_stages": 6,
                     "percentage": 10,
                     "failed_stage": None,
                 },
@@ -214,6 +222,8 @@ async def run_contract_analysis(
                 "this analysis was created."
             )
 
+        
+
         # --------------------------------------------------
         # 4. Analyze the contract in batches
         # --------------------------------------------------
@@ -246,6 +256,40 @@ async def run_contract_analysis(
             )
 
         # --------------------------------------------------
+        # 5. Detect conflicts across separate batches
+        # --------------------------------------------------
+
+        stage = "cross_batch_conflict_detection"
+
+        await update_analysis_progress(
+            db=db,
+            analysis_id=analysis_id,
+            user_id=user_id,
+            current_stage=stage,
+            stage_label="Comparing contract findings across sections",
+            completed_stages=2,
+            percentage=40,
+        )
+
+        cross_batch_conflicts = await detect_cross_batch_conflicts(
+            batch_analysis=batch_analysis,
+            contract_name=batch_analysis.get(
+                "original_filename",
+                "contract",
+            ),
+        )
+
+        logger.info(
+            (
+                "Cross-batch conflict detection completed | "
+                "analysis_id=%s | batches=%s | conflicts=%s"
+            ),
+            analysis_id,
+            batch_analysis["total_batches"],
+            len(cross_batch_conflicts),
+        )
+
+        # --------------------------------------------------
         # 5. Synthesize the batch results
         # --------------------------------------------------
 
@@ -257,8 +301,8 @@ async def run_contract_analysis(
             user_id=user_id,
             current_stage=stage,
             stage_label="Combining contract insights",
-            completed_stages=2,
-            percentage=50,
+            completed_stages=3,
+            percentage=55,
         )
 
         understanding = await synthesize_contract_understanding(
@@ -266,8 +310,36 @@ async def run_contract_analysis(
             company_context=analysis["company_context"],
         )
 
-                # --------------------------------------------------
-        # 5.1 Validate clause risk assessment coverage
+        # --------------------------------------------------
+        # 5.1 Merge synthesized and cross-batch conflicts
+        # --------------------------------------------------
+
+        synthesized_conflicts = understanding.get(
+            "conflicts",
+            [],
+        )
+
+        merged_conflicts = merge_contract_conflicts(
+            synthesized_conflicts=synthesized_conflicts,
+            cross_batch_conflicts=cross_batch_conflicts,
+        )
+
+        understanding["conflicts"] = merged_conflicts
+
+        logger.info(
+            (
+                "Contract conflicts merged | "
+                "analysis_id=%s | synthesized=%s | "
+                "cross_batch=%s | merged=%s"
+            ),
+            analysis_id,
+            len(synthesized_conflicts),
+            len(cross_batch_conflicts),
+            len(merged_conflicts),
+        )
+
+        # --------------------------------------------------
+        # 5.2 Validate clause risk assessment coverage
         # --------------------------------------------------
 
         risk_coverage = validate_clause_risk_coverage(
@@ -290,7 +362,7 @@ async def run_contract_analysis(
         )
 
         # --------------------------------------------------
-        # 5.1 Validate the represented company
+        # 5.3 Validate the represented company
         # --------------------------------------------------
 
         party_validation = validate_represented_party(
@@ -316,8 +388,8 @@ async def run_contract_analysis(
             user_id=user_id,
             current_stage=stage,
             stage_label="Validating findings against contract evidence",
-            completed_stages=3,
-            percentage=70,
+            completed_stages=4,
+            percentage=75,
         )
 
         evidence_validation = await validate_contract_evidence(
@@ -327,7 +399,7 @@ async def run_contract_analysis(
             understanding=understanding,
         )
 
-                # --------------------------------------------------
+        # --------------------------------------------------
         # 6.1 Build the deterministic Conflict Intelligence report
         # --------------------------------------------------
 
@@ -374,7 +446,7 @@ async def run_contract_analysis(
             user_id=user_id,
             current_stage=stage,
             stage_label="Calculating contract risk scores",
-            completed_stages=4,
+            completed_stages=5,
             percentage=90,
         )
 
@@ -453,8 +525,8 @@ async def run_contract_analysis(
                     "progress": {
                         "current_stage": "completed",
                         "stage_label": "Analysis completed",
-                        "completed_stages": 5,
-                        "total_stages": 5,
+                        "completed_stages": 6,
+                        "total_stages": 6,
                         "percentage": 100,
                         "failed_stage": None,
                     },
