@@ -139,6 +139,99 @@ RISK IDENTIFICATION RULES:
     risks list. Do not manufacture risks to fill the list.
 
 
+CONFLICT DETECTION RULES:
+
+28. Identify genuine contradictions between contractual
+    provisions found within the supplied batch.
+
+29. Compare provisions that concern the same contractual
+    subject, obligation, party, event, payment, service,
+    time period, or contractual condition.
+
+30. Pay particular attention to possible contradictions
+    involving:
+    - Payment deadlines and payment conditions.
+    - Contract fees, prices, and adjustment mechanisms.
+    - Effective dates, commencement dates, and expiry dates.
+    - Contract duration and renewal periods.
+    - Termination rights and notice periods.
+    - Liability caps and liability exclusions.
+    - Indemnification obligations.
+    - Service levels and performance commitments.
+    - Responsibilities and obligations of each party.
+    - Intellectual property ownership and licensing.
+    - Confidentiality and data protection obligations.
+    - Governing law and dispute resolution provisions.
+
+31. A genuine conflict exists when two or more provisions
+    appear to establish incompatible requirements,
+    entitlements, restrictions, amounts, dates, or
+    obligations concerning the same subject and context.
+
+32. Do not classify provisions as contradictory merely
+    because they contain different values or conditions.
+
+    Before identifying a conflict, consider:
+    - Whether the provisions apply to the same party.
+    - Whether they concern the same obligation or subject.
+    - Whether they apply to the same circumstances.
+    - Whether they apply during the same time period.
+    - Whether one provision is an exception to the other.
+    - Whether one provision expressly overrides another.
+    - Whether the provisions can reasonably operate
+      together without contradiction.
+
+33. Different payment deadlines, fees, or notice periods
+    may be valid when they apply to different services,
+    invoice types, events, contractual stages, or parties.
+
+34. When two provisions appear inconsistent but the
+    available context is insufficient to establish a
+    genuine contradiction, use:
+    "requires_human_review".
+
+35. Every identified conflict must contain:
+    - field_name: the contractual subject being compared.
+    - description: a concise explanation of the apparent
+      contradiction and why the provisions may conflict.
+    - conflicting_values: at least two original claims.
+    - resolution_status.
+
+36. Every conflicting claim must preserve:
+    - field_name.
+    - value.
+    - explanation.
+    - source_quote.
+    - source_location.
+
+37. Every source_quote must be copied exactly from the
+    supplied contract text. Never paraphrase, reconstruct,
+    or combine separate passages into one quotation.
+
+38. Every source_location must match the location provided
+    with the original contract text.
+
+39. Preserve both sides of a contradiction. Never silently
+    choose one provision as correct.
+
+40. Use "unresolved" when the provisions clearly conflict
+    and the supplied contract text does not establish
+    which provision takes precedence.
+
+41. Use "resolved" only when the supplied contract text
+    explicitly establishes how the apparent conflict
+    is resolved, such as through an express precedence
+    provision or an applicable exception.
+
+42. Use "requires_human_review" when the provisions appear
+    inconsistent but their relationship, interpretation,
+    or precedence cannot be established confidently.
+
+43. Do not manufacture conflicts. If no supported
+    contradictions are identified, return an empty
+    conflicts list.
+    
+
 ADDITIONAL COMMERCIAL RISK DETECTION RULES:
 
 1. Pay particular attention to financial and commercial
@@ -258,6 +351,9 @@ Identify:
 - Important observations.
 - Potential contractual and commercial risks.
 - Supporting evidence for every finding.
+- Potential contradictions between contractual provisions.
+- Both original claims and their source locations for
+  every identified contradiction.
 
 For each identified risk, provide:
 - title
@@ -275,6 +371,20 @@ Do not provide calculated risk scores or risk levels.
 
 Do not attempt to summarize information from other
 sections of the contract.
+
+Compare all relevant provisions contained within this
+batch to identify genuine contradictions.
+
+Do not assume that different values automatically
+represent contradictions. Consider the parties, subject,
+scope, conditions, exceptions, and applicable time periods.
+
+Return identified contradictions in the conflicts field
+using the exact original contract quotations and source
+locations.
+
+If no supported contradictions are identified, return
+an empty conflicts list.
 
 Remember that this is only one batch of a larger contract.
 Do not treat information absent from this batch as

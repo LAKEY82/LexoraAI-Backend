@@ -294,3 +294,87 @@ def test_resolved_conflict_is_not_counted_as_unresolved():
         report.entries[0].resolution_status
         == "resolved"
     )
+
+
+def test_duplicate_conflict_record_creates_warning():
+
+    understanding = make_understanding()
+
+    original_conflict = understanding["conflicts"][0]
+
+    duplicate_conflict = dict(original_conflict)
+
+    # Reverse the claims to verify that duplicate detection
+    # does not depend on claim ordering.
+    duplicate_conflict["conflicting_values"] = list(
+        reversed(original_conflict["conflicting_values"])
+    )
+
+    understanding["conflicts"].append(duplicate_conflict)
+
+    validation = {
+        "evidence": [
+            make_verification(
+                f"conflicts.{conflict_index}."
+                f"conflicting_values.{claim_index}"
+            )
+            for conflict_index in range(2)
+            for claim_index in range(2)
+        ]
+    }
+
+    report = build_conflict_report(
+        understanding=understanding,
+        evidence_validation=validation,
+    )
+
+    # Both original records remain in the report.
+    assert report.total_conflicts == 2
+    assert report.total_claims == 4
+
+    assert report.warning_count == 1
+
+    duplicate_issues = [
+        issue
+        for issue in report.issues
+        if issue.code == "DUPLICATE_CONFLICT_RECORD"
+    ]
+
+    assert len(duplicate_issues) == 1
+    assert duplicate_issues[0].conflict_index == 1
+
+
+def test_resolved_conflict_with_unverified_evidence_creates_warning():
+
+    understanding = make_understanding()
+
+    understanding["conflicts"][0]["resolution_status"] = "resolved"
+
+    validation = make_validation()
+
+    validation["evidence"][1]["status"] = "not_found"
+
+    report = build_conflict_report(
+        understanding=understanding,
+        evidence_validation=validation,
+    )
+
+    assert report.unresolved_conflicts == 0
+
+    assert report.verified_claims == 1
+    assert report.unverified_claims == 1
+
+    issue_codes = {
+        issue.code
+        for issue in report.issues
+    }
+
+    assert "UNVERIFIED_CLAIM_EVIDENCE" in issue_codes
+
+    assert (
+        "RESOLVED_CONFLICT_WITH_UNVERIFIED_EVIDENCE"
+        in issue_codes
+    )
+
+    assert report.warning_count == 2
+    assert report.error_count == 0

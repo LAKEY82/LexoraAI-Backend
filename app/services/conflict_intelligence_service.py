@@ -53,6 +53,49 @@ def _normalize_value(value: str) -> str:
     return " ".join(value.split()).casefold()
 
 
+def _build_conflict_signature(conflict: Any) -> tuple:
+    """
+    Build an order-independent signature for duplicate detection.
+
+    Original conflict records are never removed or reordered.
+    """
+
+    field_name = _normalize_value(
+        _get_value(conflict, "field_name", "")
+    )
+
+    claims = _get_value(
+        conflict,
+        "conflicting_values",
+        [],
+    )
+
+    claim_signatures = []
+
+    for claim in claims:
+        claim_signatures.append(
+            (
+                _normalize_value(
+                    _get_value(claim, "field_name", "")
+                ),
+                _normalize_value(
+                    _get_value(claim, "value", "")
+                ),
+                _normalize_value(
+                    _get_value(claim, "source_quote", "")
+                ),
+                _normalize_value(
+                    _get_value(claim, "source_location", "")
+                ),
+            )
+        )
+
+    return (
+        field_name,
+        tuple(sorted(claim_signatures)),
+    )
+
+
 def _build_claim_report(
     claim: Any,
     conflict_index: int,
@@ -170,6 +213,38 @@ def _build_conflict_entry(
                 )
             )
 
+    resolution_status = _get_value(
+        conflict,
+        "resolution_status",
+        "requires_human_review",
+    )
+
+    # A conflict should not be presented as resolved when
+    # one or more of its supporting claims lack verified evidence.
+    if (
+        resolution_status == "resolved"
+        and any(
+            claim.evidence_verification is None
+            or claim.evidence_verification.status
+            not in VERIFIED_EVIDENCE_STATUSES
+            for claim in claim_reports
+        )
+    ):
+        issues.append(
+            ConflictReportIssue(
+                code="RESOLVED_CONFLICT_WITH_UNVERIFIED_EVIDENCE",
+                message=(
+                    "This conflict is marked as resolved, but "
+                    "one or more supporting claims have missing "
+                    "or unverified source evidence. Human review "
+                    "is recommended before relying on its "
+                    "resolution."
+                ),
+                severity="warning",
+                conflict_index=conflict_index,
+            )
+        )
+
     # A conflict needs at least two claims to be meaningful.
     if len(claim_reports) < 2:
         issues.append(
@@ -204,7 +279,7 @@ def _build_conflict_entry(
             )
         )
 
-    # Detect repeated claims without deleting any original evidence.
+    # Detect repeated claims without deleting original evidence.
     seen_claims = set()
 
     for claim_index, claim in enumerate(claim_reports):
@@ -244,11 +319,7 @@ def _build_conflict_entry(
             "description",
             "",
         ),
-        resolution_status=_get_value(
-            conflict,
-            "resolution_status",
-            "requires_human_review",
-        ),
+        resolution_status=resolution_status,
         conflicting_values=claim_reports,
         consistency_issues=issues,
     )
@@ -263,10 +334,11 @@ def build_conflict_report(
 
     This service:
 
-    - Preserves AI-identified conflicts and their original claims.
+    - Preserves AI-identified conflicts and original claims.
     - Attaches backend evidence verification to each claim.
     - Detects structurally incomplete conflicts.
-    - Detects duplicate claims and repeated values.
+    - Detects duplicate claims and duplicate conflict records.
+    - Warns when resolved conflicts contain unverified evidence.
     - Calculates report statistics.
 
     It does not independently determine whether two contract
@@ -289,6 +361,8 @@ def build_conflict_report(
 
     entries = []
 
+    seen_conflicts = {}
+
     for conflict_index, conflict in enumerate(conflicts):
 
         entry = _build_conflict_entry(
@@ -296,6 +370,27 @@ def build_conflict_report(
             conflict_index=conflict_index,
             verification_by_path=verification_by_path,
         )
+
+        signature = _build_conflict_signature(conflict)
+
+        if signature in seen_conflicts:
+            original_index = seen_conflicts[signature]
+
+            entry.consistency_issues.append(
+                ConflictReportIssue(
+                    code="DUPLICATE_CONFLICT_RECORD",
+                    message=(
+                        "This conflict duplicates the claims "
+                        f"already reported in conflict index "
+                        f"{original_index}. The original records "
+                        "have been preserved."
+                    ),
+                    severity="warning",
+                    conflict_index=conflict_index,
+                )
+            )
+        else:
+            seen_conflicts[signature] = conflict_index
 
         entries.append(entry)
 

@@ -442,6 +442,15 @@ class ContractConflict(StrictBaseModel):
         "requires_human_review"
     ] = "requires_human_review"
 
+class CrossBatchConflictResult(StrictBaseModel):
+    """
+    Structured result returned by the dedicated cross-batch
+    conflict detection stage.
+    """
+
+    conflicts: list[ContractConflict] = Field(
+        default_factory=list
+    )
 
 class ContractUnderstanding(StrictBaseModel):
     contract_title: str
@@ -700,6 +709,7 @@ class AnalysisResult(StrictBaseModel):
     conflict_report: ConflictReport | None = None
 
 
+
 class UnderstandingBatchResult(StrictBaseModel):
     """
     Partial contract understanding extracted from one batch.
@@ -737,4 +747,9 @@ class UnderstandingBatchResult(StrictBaseModel):
     risks: list[RiskFinding] = Field(
         default_factory=list
     )
+
+    conflicts: list[ContractConflict] = Field(
+        default_factory=list
+    )
+
     

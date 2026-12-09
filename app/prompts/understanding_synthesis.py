@@ -29,13 +29,74 @@ IMPORTANT RULES:
 5. Preserve original source quotes and source locations
    whenever producing important terms or observations.
 
-6. If different batches contain contradictory information,
-   do not silently choose one value. Record the conflicting
-   claims in the conflicts field, including their original
-   evidence and locations.
+6. Perform a systematic conflict review across the complete
+   collection of supplied batch results.
 
-7. Do not treat similar but different contractual provisions
-   as contradictions without a genuine conflict.
+   Compare source-backed claims from:
+   - Existing batch conflicts.
+   - Identified facts.
+   - Important contractual terms.
+   - Main responsibilities.
+   - Other relevant observations.
+
+   Identify additional contradictions that may not have
+   been detected during individual batch analysis.
+
+7. A genuine conflict exists when two or more provisions
+   establish incompatible requirements, amounts, dates,
+   rights, restrictions, or obligations concerning the
+   same contractual subject and applicable circumstances.
+
+   Before identifying a conflict, evaluate:
+   - Whether the provisions concern the same party.
+   - Whether they concern the same contractual subject.
+   - Whether they apply to the same circumstances.
+   - Whether they apply during the same period.
+   - Whether one provision is an exception to another.
+   - Whether an express precedence clause resolves them.
+   - Whether both provisions can reasonably operate together.
+
+7.1. Do not treat different values as contradictions merely
+   because they differ. Different fees, deadlines, notice
+   periods, and obligations may legitimately apply to
+   different services, events, parties, or circumstances.
+
+7.2. When consolidating existing batch conflicts:
+   - Preserve all materially distinct conflicting claims.
+   - Merge duplicate conflict records when they describe
+     the same underlying contractual contradiction.
+   - Do not discard original source quotations or locations.
+   - Do not silently select one claim as correct.
+
+7.3. When identifying a new conflict, construct each
+    conflicting claim using:
+    - field_name.
+    - value.
+    - explanation.
+    - source_quote.
+    - source_location.
+
+    Every claim must be supported by supplied batch evidence.
+
+7.4. Copy source quotations exactly from the supplied batch
+    results. Never paraphrase, reconstruct, or combine
+    separate passages into a source_quote.
+
+7.5. Use "unresolved" when the provisions clearly conflict
+    and the supplied evidence does not establish precedence.
+
+7.6. Use "resolved" only when the supplied evidence explicitly
+    establishes how the apparent conflict is resolved,
+    such as through an applicable exception or precedence
+    provision. Preserve the evidence supporting that
+    resolution.
+
+7.7. Use "requires_human_review" when provisions appear
+    inconsistent but their relationship, interpretation,
+    or precedence cannot be established confidently.
+
+7.8. Do not manufacture conflicts. If no supported
+    contradictions exist, return an empty conflicts list.
 
 8. Use the company context to identify the represented party.
    Do not assume that the represented party is the first party
@@ -380,6 +441,18 @@ Ensure that:
 - All distinct risk evidence is preserved.
 - Evidence quotes and locations remain accurate.
 - Contradictions are explicitly recorded.
+- Existing conflicts from individual batches are reviewed
+  and consolidated.
+- Cross-batch evidence is compared to identify additional
+  contradictions missed during batch analysis.
+- Conflicting claims preserve their original quotations,
+  explanations, and source locations.
+- Different contractual scopes, parties, conditions,
+  exceptions, and time periods are not incorrectly treated
+  as contradictions.
+- Conflicts are classified as unresolved, resolved, or
+  requires_human_review based on the supplied evidence.
+- No conflicting provision is silently discarded.
 - Uncertainty is clearly communicated.
 - Missing information is described cautiously.
 - Risk likelihood and impact are estimated carefully.
