@@ -8,7 +8,10 @@ from fastapi import (
     Query
 )
 
-from app.schemas.contract import ContractUploadResponse
+from app.schemas.contract import (
+    ContractUploadResponse,
+    ContractListResponse
+)
 
 from app.api.dependencies import get_current_user
 
@@ -18,7 +21,9 @@ from app.services.document_service import (
 )
 
 from app.services.contract_service import (
-    create_contract
+    create_contract,
+    list_contracts,
+    count_contracts
 )
 
 from app.services.contract_extraction_service import (
@@ -36,7 +41,40 @@ from app.services.extraction_retreival_service import (
 )
 
 router = APIRouter()
+#Get all the contracts details for the user
+# GET /api/v1/contracts
+@router.get(
+    "/",
+    response_model=ContractListResponse
+)
+async def retrieve_contracts(
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Retrieve contracts belonging to the authenticated user.
+    Supports pagination.
+    """
 
+    user_id = current_user["user_id"]
+
+    contracts = await list_contracts(
+        user_id=user_id,
+        limit=limit,
+        skip=skip
+    )
+
+    total = await count_contracts(
+        user_id=user_id
+    )
+
+    return {
+        "contracts": contracts,
+        "total": total,
+        "limit": limit,
+        "skip": skip
+    }
 #Upload the contract to Supabase and save metadata in MongoDB
 @router.post(
     "/upload",

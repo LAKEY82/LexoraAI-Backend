@@ -682,6 +682,16 @@ class ConflictReport(StrictBaseModel):
     )
 
 
+class ObligationsSummary(StrictBaseModel):
+    """
+    Counts from the obligations stage. The obligations themselves
+    live in the contract_obligations collection.
+    """
+
+    total_obligations: int = Field(ge=0)
+    total_batches: int = Field(ge=0)
+
+
 class AnalysisResult(StrictBaseModel):
     """
     Complete, validated result returned by the analysis pipeline.
@@ -708,6 +718,9 @@ class AnalysisResult(StrictBaseModel):
 
     conflict_report: ConflictReport | None = None
 
+    # Optional: analyses completed before obligations existed
+    # have no summary.
+    obligations_summary: ObligationsSummary | None = None
 
 
 class UnderstandingBatchResult(StrictBaseModel):

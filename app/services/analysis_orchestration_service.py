@@ -44,6 +44,10 @@ from app.services.conflict_merge_service import (
     merge_contract_conflicts,
 )
 
+from app.services.obligations_service import (
+    extract_and_store_contract_obligations,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -86,7 +90,7 @@ async def update_analysis_progress(
                     "current_stage": current_stage,
                     "stage_label": stage_label,
                     "completed_stages": completed_stages,
-                    "total_stages": 6,
+                    "total_stages": 7,
                     "percentage": percentage,
                     "failed_stage": failed_stage,
                 },
@@ -156,7 +160,7 @@ async def run_contract_analysis(
                     "current_stage": "contract_verification",
                     "stage_label": "Verifying contract and extraction",
                     "completed_stages": 0,
-                    "total_stages": 6,
+                    "total_stages": 7,
                     "percentage": 10,
                     "failed_stage": None,
                 },
@@ -467,7 +471,32 @@ async def run_contract_analysis(
         )
 
         # --------------------------------------------------
-        # 9. Assemble the final analysis result
+        # 9. Extract and persist contractual obligations
+        # --------------------------------------------------
+
+        stage = "obligations_extraction"
+
+        await update_analysis_progress(
+            db=db,
+            analysis_id=analysis_id,
+            user_id=user_id,
+            current_stage=stage,
+            stage_label="Extracting contractual obligations and deadlines",
+            completed_stages=6,
+            percentage=93,
+        )
+
+        obligation_result = (
+            await extract_and_store_contract_obligations(
+                contract_id=analysis["contract_id"],
+                analysis_id=analysis_id,
+                user_id=user_id,
+                expected_extraction_id=analysis["extraction_id"],
+            )
+        )
+
+        # --------------------------------------------------
+        # 10. Assemble the final analysis result
         # --------------------------------------------------
 
         result = {
@@ -501,10 +530,17 @@ async def run_contract_analysis(
             },
             
             "conflict_report": conflict_report.model_dump(),
+
+            "obligations_summary": {
+                "total_obligations": obligation_result[
+                    "total_obligations"
+                ],
+                "total_batches": obligation_result["total_batches"],
+            },
         }
 
         # --------------------------------------------------
-        # 10. Persist the completed analysis
+        # 11. Persist the completed analysis
         # --------------------------------------------------
 
         completed_at = datetime.now(timezone.utc)
@@ -525,8 +561,8 @@ async def run_contract_analysis(
                     "progress": {
                         "current_stage": "completed",
                         "stage_label": "Analysis completed",
-                        "completed_stages": 6,
-                        "total_stages": 6,
+                        "completed_stages": 7,
+                        "total_stages": 7,
                         "percentage": 100,
                         "failed_stage": None,
                     },

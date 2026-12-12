@@ -136,6 +136,20 @@ def configure_successful_pipeline(
         Mock(return_value={"overall_risk_level": "not_assessed"}),
     )
 
+    monkeypatch.setattr(
+        orchestration,
+        "extract_and_store_contract_obligations",
+        AsyncMock(return_value={
+            "contract_id": "contract-001",
+            "analysis_id": "analysis-001",
+            "extraction_id": "extraction-001",
+            "total_batches": 1,
+            "total_extracted": 0,
+            "total_obligations": 0,
+            "obligations": [],
+        }),
+    )
+
 
 @pytest.mark.anyio
 async def test_run_contract_analysis_successfully(monkeypatch):
@@ -175,6 +189,14 @@ async def test_run_contract_analysis_successfully(monkeypatch):
     assert conflict_report["is_consistent"] is True
     assert conflict_report["entries"] == []
     assert conflict_report["issues"] == []
+    # Verify automatic obligations extraction.
+    assert result["result"]["obligations_summary"] == {
+        "total_obligations": 0,
+        "total_batches": 1,
+    }
+    # Verify seven-stage progress.
+    assert result["progress"]["completed_stages"] == 7
+    assert result["progress"]["total_stages"] == 7
 
 
 @pytest.mark.anyio
@@ -376,6 +398,107 @@ async def test_cross_batch_conflicts_are_merged_before_evidence_validation(
     assert result["result"]["conflict_report"]["total_conflicts"] == 1
     assert result["result"]["conflict_report"]["total_claims"] == 2
 
-    # Six-stage progress is reported on completion.
-    assert result["progress"]["completed_stages"] == 6
-    assert result["progress"]["total_stages"] == 6
+    # Seven-stage progress is reported on completion.
+    assert result["progress"]["completed_stages"] == 7
+    assert result["progress"]["total_stages"] == 7
+
+@pytest.mark.anyio
+async def test_run_contract_analysis_extracts_obligations_automatically(
+    monkeypatch,
+):
+    analysis, contract = make_documents()
+    db = FakeDatabase(analysis, contract)
+
+    monkeypatch.setattr(
+        orchestration,
+        "get_database",
+        lambda: db,
+    )
+
+    configure_successful_pipeline(monkeypatch)
+
+    obligations_mock = AsyncMock(
+        return_value={
+            "contract_id": "contract-001",
+            "analysis_id": "analysis-001",
+            "extraction_id": "extraction-001",
+            "total_batches": 2,
+            "total_extracted": 5,
+            "total_obligations": 4,
+            "obligations": [],
+        }
+    )
+
+    monkeypatch.setattr(
+        orchestration,
+        "extract_and_store_contract_obligations",
+        obligations_mock,
+    )
+
+    result = await orchestration.run_contract_analysis(
+        analysis_id="analysis-001",
+        user_id="user-001",
+    )
+
+    assert result["status"] == "completed"
+
+    obligations_mock.assert_awaited_once_with(
+        contract_id="contract-001",
+        analysis_id="analysis-001",
+        user_id="user-001",
+        expected_extraction_id="extraction-001",
+    )
+
+    assert result["result"]["obligations_summary"] == {
+        "total_obligations": 4,
+        "total_batches": 2,
+    }
+
+    assert result["progress"]["completed_stages"] == 7
+    assert result["progress"]["total_stages"] == 7
+    assert result["progress"]["percentage"] == 100
+
+
+@pytest.mark.anyio
+async def test_run_contract_analysis_fails_when_obligations_extraction_fails(
+    monkeypatch,
+):
+    analysis, contract = make_documents()
+    db = FakeDatabase(analysis, contract)
+
+    monkeypatch.setattr(
+        orchestration,
+        "get_database",
+        lambda: db,
+    )
+
+    configure_successful_pipeline(monkeypatch)
+
+    obligations_mock = AsyncMock(
+        side_effect=RuntimeError(
+            "Simulated obligations extraction failure"
+        )
+    )
+
+    monkeypatch.setattr(
+        orchestration,
+        "extract_and_store_contract_obligations",
+        obligations_mock,
+    )
+
+    result = await orchestration.run_contract_analysis(
+        analysis_id="analysis-001",
+        user_id="user-001",
+    )
+
+    assert result["status"] == "failed"
+    assert "obligations extraction" in result["error"].lower()
+
+    assert result["progress"]["current_stage"] == "failed"
+    assert result["progress"]["failed_stage"] == (
+        "obligations_extraction"
+    )
+
+    assert result["completed_at"] is None
+
+    obligations_mock.assert_awaited_once()    

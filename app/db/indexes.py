@@ -18,7 +18,8 @@ async def initialize_database():
         "contracts",
         "analyses",
         "refresh_tokens",
-        "contract_chunks"
+        "contract_chunks",
+        "contract_obligations",
     
     ]
 
@@ -79,6 +80,47 @@ async def initialize_database():
             ("user_id", ASCENDING),
             ("contract_id", ASCENDING)
         ]
+    )
+
+        # Contract obligations.
+
+    await db.contract_obligations.create_index(
+        [
+            ("obligation_id", ASCENDING),
+        ],
+        unique=True,
+    )
+
+    await db.contract_obligations.create_index(
+        [
+            ("analysis_id", ASCENDING),
+            ("user_id", ASCENDING),
+            ("fingerprint", ASCENDING),
+        ],
+        unique=True,
+    )
+
+    await db.contract_obligations.create_index(
+        [
+            ("contract_id", ASCENDING),
+            ("user_id", ASCENDING),
+            ("created_at", DESCENDING),
+        ],
+    )
+
+    await db.contract_obligations.create_index(
+        [
+            ("analysis_id", ASCENDING),
+            ("user_id", ASCENDING),
+            ("status", ASCENDING),
+        ],
+    )
+
+    await db.contract_obligations.create_index(
+        [
+            ("user_id", ASCENDING),
+            ("status", ASCENDING),
+        ],
     )
 
     print("Database collections and indexes initialized.")

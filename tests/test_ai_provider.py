@@ -321,3 +321,34 @@ async def test_fallback_without_key_is_skipped(monkeypatch):
         await service.generate_ai_response("system", "user")
 
     assert len(calls) == attempts
+
+
+def test_strip_schema_constraints_removes_complex_keywords():
+    from app.schemas.obligations import ObligationExtractionResult
+
+    original = ObligationExtractionResult.model_json_schema()
+    stripped = service.strip_schema_constraints(original)
+
+    text = str(stripped)
+    for keyword in ("minLength", "maxLength", "maxItems", "format"):
+        assert f"'{keyword}'" not in text
+
+    # Structure and enums are kept, and the original is unchanged.
+    assert "enum" in str(stripped)
+    assert "maxLength" in str(original)
+
+
+def test_strip_schema_constraints_keeps_property_named_like_a_keyword():
+    schema = {
+        "type": "object",
+        "properties": {
+            "format": {"type": "string", "maxLength": 10},
+        },
+        "required": ["format"],
+    }
+
+    assert service.strip_schema_constraints(schema) == {
+        "type": "object",
+        "properties": {"format": {"type": "string"}},
+        "required": ["format"],
+    }

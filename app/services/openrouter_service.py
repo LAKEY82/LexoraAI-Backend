@@ -102,6 +102,49 @@ def inline_schema_refs(schema: dict) -> dict:
     return resolve(schema)
 
 
+# JSON-schema keywords that make Gemini's constrained decoding
+# grow too large ("schema produces a constraint that has too many
+# states"): text length limits, array size limits and formats.
+COMPLEX_SCHEMA_KEYWORDS = frozenset({
+    "minLength",
+    "maxLength",
+    "minItems",
+    "maxItems",
+    "format",
+    "pattern",
+})
+
+
+def strip_schema_constraints(
+    schema: dict,
+    keywords: frozenset = COMPLEX_SCHEMA_KEYWORDS,
+) -> dict:
+    """
+    Return a copy of the schema without the given constraint
+    keywords, for the copy sent to the AI provider.
+
+    Only use this when the response is validated afterwards with
+    the full Pydantic model: the provider no longer enforces these
+    limits, so Pydantic must. Property names are never removed,
+    even one called e.g. "format".
+    """
+
+    def strip(node, in_properties: bool = False):
+        if isinstance(node, dict):
+            return {
+                key: strip(value, in_properties=(key == "properties"))
+                for key, value in node.items()
+                if in_properties or key not in keywords
+            }
+
+        if isinstance(node, list):
+            return [strip(item) for item in node]
+
+        return node
+
+    return strip(deepcopy(schema))
+
+
 def get_provider_config(
     provider: str | None = None,
     model: str | None = None,
