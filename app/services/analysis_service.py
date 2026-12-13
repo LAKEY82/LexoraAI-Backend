@@ -98,6 +98,107 @@ async def get_contract_analyses(
     return await cursor.to_list(length=limit)
 
 
+REPORT_STATUS_FILTERS = {
+    "completed": ["completed"],
+    "failed": ["failed"],
+    "in_progress": ["queued", "processing"],
+}
+
+# Only the fields a report list needs: the full result can be large.
+_REPORT_PROJECTION = {
+    "_id": 0,
+    "analysis_id": 1,
+    "contract_id": 1,
+    "status": 1,
+    "created_at": 1,
+    "completed_at": 1,
+    "progress": 1,
+    "company_context.company_name": 1,
+    "company_context.represented_party_name": 1,
+    "result.risk_summary": 1,
+    "result.conflict_report.total_conflicts": 1,
+    "result.obligations_summary.total_obligations": 1,
+}
+
+
+def _build_report_item(analysis: dict, filenames: dict) -> dict:
+    context = analysis.get("company_context") or {}
+    result = analysis.get("result") or {}
+    risk_summary = result.get("risk_summary") or {}
+    conflict_report = result.get("conflict_report") or {}
+    obligations = result.get("obligations_summary") or {}
+
+    return {
+        "analysis_id": analysis["analysis_id"],
+        "contract_id": analysis["contract_id"],
+        "contract_filename": filenames.get(analysis["contract_id"]),
+        "status": analysis["status"],
+        "created_at": analysis["created_at"],
+        "completed_at": analysis.get("completed_at"),
+        "progress": analysis.get("progress") or {},
+        "company_name": context.get("company_name"),
+        "represented_party_name": context.get("represented_party_name"),
+        "overall_risk_level": risk_summary.get("overall_risk_level"),
+        "highest_risk_score": risk_summary.get("highest_risk_score"),
+        "total_risks": risk_summary.get("total_risks"),
+        "total_conflicts": conflict_report.get("total_conflicts"),
+        "total_obligations": obligations.get("total_obligations"),
+    }
+
+
+async def get_user_analysis_reports(
+    user_id: str,
+    skip: int = 0,
+    limit: int = 20,
+    status_filter: str | None = None,
+) -> dict:
+    """
+    List every analysis the user owns, newest first, with the
+    contract filename and headline figures for each report.
+    """
+
+    db = get_database()
+
+    query: dict = {"user_id": user_id}
+
+    if status_filter:
+        query["status"] = {"$in": REPORT_STATUS_FILTERS[status_filter]}
+
+    total = await db.analyses.count_documents(query)
+
+    cursor = (
+        db.analyses.find(query, _REPORT_PROJECTION)
+        .sort([("created_at", -1), ("analysis_id", 1)])
+        .skip(skip)
+        .limit(limit)
+    )
+    analyses = await cursor.to_list(length=limit)
+
+    contract_ids = list({item["contract_id"] for item in analyses})
+    filenames: dict = {}
+
+    if contract_ids:
+        contracts = await db.contracts.find(
+            {"contract_id": {"$in": contract_ids}, "user_id": user_id},
+            {"_id": 0, "contract_id": 1, "original_filename": 1},
+        ).to_list(length=len(contract_ids))
+
+        filenames = {
+            contract["contract_id"]: contract.get("original_filename")
+            for contract in contracts
+        }
+
+    return {
+        "total": total,
+        "skip": skip,
+        "limit": limit,
+        "reports": [
+            _build_report_item(analysis, filenames)
+            for analysis in analyses
+        ],
+    }
+
+
 async def get_analysis_by_id(
     analysis_id: str,
     user_id: str,

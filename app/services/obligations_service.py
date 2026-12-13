@@ -586,9 +586,9 @@ async def get_contract_obligations(
         db.contract_obligations
         .find(query)
         .sort([
-    ("created_at", -1),
-    ("obligation_id", 1),
-])
+            ("created_at", -1),
+            ("obligation_id", 1),
+        ])
         .skip(skip)
         .limit(limit)
     )
@@ -637,7 +637,10 @@ async def get_analysis_obligations(
     cursor = (
         db.contract_obligations
         .find(query)
-        .sort("created_at", -1)
+        .sort([
+            ("created_at", -1),
+            ("obligation_id", 1),
+        ])
         .skip(skip)
         .limit(limit)
     )

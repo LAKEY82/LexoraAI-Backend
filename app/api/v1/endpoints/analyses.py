@@ -1,15 +1,19 @@
 
+from typing import Literal
+
 from fastapi import (
     APIRouter,
     BackgroundTasks,
     Depends,
     HTTPException,
+    Query,
     status,
 )
 
 from app.api.dependencies import get_current_user
 
 from app.schemas.analysis import (
+    AnalysisReportList,
     AnalysisRequest,
     AnalysisResponse,
     AnalysisResultResponse,
@@ -18,6 +22,7 @@ from app.schemas.analysis import (
 from app.services.analysis_service import (
     create_contract_analysis,
     get_contract_analyses,
+    get_user_analysis_reports,
     get_analysis_by_id,
     ContractNotFoundError,
     ExtractionNotCompletedError,
@@ -140,6 +145,32 @@ async def list_contract_analyses(
         )
         for analysis in analyses
     ]
+
+
+@router.get(
+    "/analyses",
+    response_model=AnalysisReportList,
+)
+async def list_analysis_reports(
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+    status_filter: Literal["completed", "in_progress", "failed"] | None = Query(
+        default=None,
+        alias="status",
+    ),
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    List the authenticated user's analyses across all contracts,
+    newest first, for the reports page.
+    """
+
+    return await get_user_analysis_reports(
+        user_id=current_user["user_id"],
+        skip=skip,
+        limit=limit,
+        status_filter=status_filter,
+    )
 
 
 @router.get(

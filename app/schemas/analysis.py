@@ -117,3 +117,40 @@ class AnalysisResultResponse(BaseModel):
     progress: AnalysisProgress = Field(
         default_factory=AnalysisProgress
     )
+
+# --------------------------------------------------
+# Report list across all of a user's contracts
+# --------------------------------------------------
+
+
+class AnalysisReportItem(BaseModel):
+    analysis_id: str
+    contract_id: str
+    contract_filename: str | None = None
+
+    status: Literal[
+        "queued",
+        "processing",
+        "completed",
+        "failed"
+    ]
+
+    created_at: datetime
+    completed_at: datetime | None = None
+    progress: AnalysisProgress = Field(default_factory=AnalysisProgress)
+
+    company_name: str | None = None
+    represented_party_name: str | None = None
+
+    overall_risk_level: str | None = None
+    highest_risk_score: float | None = None
+    total_risks: int | None = None
+    total_conflicts: int | None = None
+    total_obligations: int | None = None
+
+
+class AnalysisReportList(BaseModel):
+    total: int
+    skip: int
+    limit: int
+    reports: list[AnalysisReportItem]

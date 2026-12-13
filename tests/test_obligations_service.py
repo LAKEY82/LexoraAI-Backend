@@ -1,5 +1,6 @@
 
 from copy import deepcopy
+from dataclasses import field
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -36,11 +37,21 @@ class FakeCursor:
     def __init__(self, documents):
         self.documents = deepcopy(documents)
 
-    def sort(self, field, direction):
-        self.documents.sort(
-            key=lambda item: item.get(field),
-            reverse=direction < 0,
-        )
+    def sort(self, field, direction=None):
+        if isinstance(field, list):
+            # Apply stable sorts in reverse field order to support
+            # MongoDB-style compound sorting.
+            for sort_field, sort_direction in reversed(field):
+                self.documents.sort(
+                    key=lambda item: item.get(sort_field),
+                    reverse=sort_direction < 0,
+                )
+        else:
+            self.documents.sort(
+                key=lambda item: item.get(field),
+                reverse=direction < 0,
+            )
+
         return self
 
     def skip(self, amount):
@@ -875,7 +886,111 @@ async def test_get_analysis_obligations_rejects_another_users_analysis(
             user_id="user-001",
         )
 
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "scope",
+    ["contract", "analysis"],
+)
+async def test_obligation_pagination_is_stable_with_identical_timestamps(
+    monkeypatch,
+    scope,
+):
+    created_at = datetime(
+        2026, 12, 12, 1, 17, 13,
+        tzinfo=timezone.utc,
+    )
 
+    # Deliberately insert records in reverse order.
+    documents = [
+        {
+            "obligation_id": f"obligation-{index:03d}",
+            "contract_id": "contract-001",
+            "analysis_id": "analysis-001",
+            "user_id": "user-001",
+            "created_at": created_at,
+            "status": "pending",
+        }
+        for index in reversed(range(25))
+    ]
+
+    db = FakeDatabase(
+        contracts=[
+            {
+                "contract_id": "contract-001",
+                "user_id": "user-001",
+            }
+        ],
+        analyses=[
+            {
+                "analysis_id": "analysis-001",
+                "user_id": "user-001",
+            }
+        ],
+        contract_obligations=documents,
+    )
+
+    monkeypatch.setattr(
+        service,
+        "get_database",
+        lambda: db,
+    )
+
+    if scope == "contract":
+        retrieve = lambda skip: service.get_contract_obligations(
+            contract_id="contract-001",
+            user_id="user-001",
+            skip=skip,
+            limit=20,
+        )
+    else:
+        retrieve = lambda skip: service.get_analysis_obligations(
+            analysis_id="analysis-001",
+            user_id="user-001",
+            skip=skip,
+            limit=20,
+        )
+
+    page_1 = await retrieve(0)
+    page_2 = await retrieve(20)
+    page_3 = await retrieve(40)
+
+    ids_1 = [
+        item["obligation_id"]
+        for item in page_1["obligations"]
+    ]
+    ids_2 = [
+        item["obligation_id"]
+        for item in page_2["obligations"]
+    ]
+    ids_3 = [
+        item["obligation_id"]
+        for item in page_3["obligations"]
+    ]
+
+    assert page_1["total"] == 25
+    assert page_2["total"] == 25
+    assert page_3["total"] == 25
+
+    assert len(ids_1) == 20
+    assert len(ids_2) == 5
+    assert len(ids_3) == 0
+
+    assert page_1["skip"] == 0
+    assert page_2["skip"] == 20
+    assert page_3["skip"] == 40
+
+    assert set(ids_1).isdisjoint(ids_2)
+    assert set(ids_1).isdisjoint(ids_3)
+    assert set(ids_2).isdisjoint(ids_3)
+
+    all_ids = ids_1 + ids_2 + ids_3
+
+    assert all_ids == [
+        f"obligation-{index:03d}"
+        for index in range(25)
+    ]
+
+    
 @pytest.mark.anyio
 async def test_get_obligation_by_id_enforces_user_ownership(
     monkeypatch,

@@ -123,4 +123,14 @@ async def initialize_database():
         ],
     )
 
+    # Deadlines page and dashboard: dated obligations, soonest first.
+    await db.contract_obligations.create_index(
+        [
+            ("user_id", ASCENDING),
+            ("analysis_id", ASCENDING),
+            ("deadline_type", ASCENDING),
+            ("deadline_date", ASCENDING),
+        ],
+    )
+
     print("Database collections and indexes initialized.")

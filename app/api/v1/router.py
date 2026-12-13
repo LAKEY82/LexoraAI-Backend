@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import contracts, decisions, health, items,auth,analyses, obligations
+from app.api.v1.endpoints import contracts, decisions, health, items,auth,analyses, obligations, insights
 
 api_router = APIRouter()
 api_router.include_router(health.router, tags=["health"])
@@ -12,3 +12,4 @@ api_router.include_router(analyses.router, tags=["analyses"])
 # No prefix: the obligations routes carry their own full paths
 # (/contracts/..., /analyses/..., /obligations/...).
 api_router.include_router(obligations.router, tags=["obligations"])
+api_router.include_router(insights.router, tags=["insights"])
