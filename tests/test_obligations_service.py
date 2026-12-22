@@ -23,6 +23,9 @@ def matches_query(document, query):
             if "$nin" in expected:
                 if actual in expected["$nin"]:
                     return False
+            elif "$ne" in expected:
+                if actual == expected["$ne"]:
+                    return False
             else:
                 raise NotImplementedError(
                     f"Unsupported query operator: {expected}"

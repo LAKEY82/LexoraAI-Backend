@@ -46,4 +46,6 @@ async def get_current_user(
             detail="User account is unavailable."
         )
 
-    return user
+    # The sign-in this request belongs to (absent on tokens issued
+    # before sessions were recorded).
+    return {**user, "session_id": payload.get("sid")}

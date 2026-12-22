@@ -1,10 +1,11 @@
 
 # app/schemas/obligations.py
 
+import re
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 ObligationType = Literal[
@@ -97,6 +98,55 @@ class ObligationExtractionItem(ObligationBaseModel):
         min_length=1,
         max_length=200,
     )
+
+    @field_validator("deadline_date", mode="before")
+    @classmethod
+    def accept_written_dates(cls, value):
+        """
+        The AI sometimes copies "1 January 2027" from the contract
+        instead of 2027-01-01. Only dates with a written month are
+        converted: 01/02/2027 is ambiguous and stays invalid.
+        """
+        if not isinstance(value, str):
+            return value
+
+        text = re.sub(r"(?<=\d)(st|nd|rd|th)\b", "", value, flags=re.I)
+        text = " ".join(text.replace(",", " ").split())
+
+        for pattern in ("%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y"):
+            try:
+                return datetime.strptime(text, pattern).date()
+            except ValueError:
+                continue
+
+        return value
+
+    @model_validator(mode="before")
+    @classmethod
+    def repair_dateless_fixed_deadline(cls, data):
+        """
+        A "fixed_date" without a date is usually a recurring or relative
+        deadline ("by the 5th of each month"). Rejecting it would fail the
+        whole batch, and with it the analysis, over one item, so it is
+        reclassified from what the AI did state. No date is invented.
+        """
+        if not isinstance(data, dict):
+            return data
+
+        if data.get("deadline_type") == "fixed_date" and not data.get(
+            "deadline_date"
+        ):
+            data = {
+                **data,
+                "deadline_date": None,
+                "deadline_type": (
+                    "relative"
+                    if data.get("deadline_expression")
+                    else "not_specified"
+                ),
+            }
+
+        return data
 
     @model_validator(mode="after")
     def validate_deadline_consistency(self):

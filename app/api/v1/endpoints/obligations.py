@@ -26,6 +26,7 @@ from app.services.obligations_service import (
     get_obligation_by_id,
     update_obligation_status,
 )
+from app.db.soft_delete import NOT_VOIDED
 
 
 router = APIRouter()
@@ -202,6 +203,7 @@ async def manually_extract_obligations(
     db = get_database()
 
     analysis = await db.analyses.find_one({
+        **NOT_VOIDED,
         "analysis_id": analysis_id,
         "user_id": current_user["user_id"],
     })

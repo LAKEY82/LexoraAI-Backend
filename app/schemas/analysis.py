@@ -47,6 +47,7 @@ class AnalysisProgress(BaseModel):
         "evidence_validation",
         "risk_scoring",
         "obligations_extraction",
+        "lifecycle_extraction",
         "completed",
         "failed",
     ] = "queued"
@@ -54,7 +55,7 @@ class AnalysisProgress(BaseModel):
     stage_label: str = "Waiting to start"
 
     completed_stages: int = Field(default=0, ge=0)
-    total_stages: int = Field(default=7, ge=1)
+    total_stages: int = Field(default=8, ge=1)
 
     percentage: int = Field(default=0, ge=0, le=100)
 
@@ -117,6 +118,10 @@ class AnalysisResultResponse(BaseModel):
     progress: AnalysisProgress = Field(
         default_factory=AnalysisProgress
     )
+
+    # Report tabs the user has opened. None for reports made before
+    # tab badges existed: those never show badges.
+    seen_tabs: list[str] | None = None
 
 # --------------------------------------------------
 # Report list across all of a user's contracts

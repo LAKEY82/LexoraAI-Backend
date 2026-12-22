@@ -31,7 +31,10 @@ def verify_password(
     )
 
 
-def create_access_token(user_id: str) -> str:
+def create_access_token(
+    user_id: str,
+    session_id: str | None = None
+) -> str:
 
     now = datetime.now(timezone.utc)
 
@@ -45,6 +48,11 @@ def create_access_token(user_id: str) -> str:
         "iat": now,
         "exp": expires_at
     }
+
+    # Ties the access token to its sign-in (refresh token), so the
+    # API can tell which session a request comes from.
+    if session_id:
+        payload["sid"] = session_id
 
     return jwt.encode(
         payload,

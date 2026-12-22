@@ -1,5 +1,6 @@
 from app.db.session import get_database
 from app.models.analysis import create_analysis_document
+from app.db.soft_delete import NOT_VOIDED
 
 
 class ContractNotFoundError(Exception):
@@ -30,6 +31,7 @@ async def create_contract_analysis(
 
     # 1. Find the contract and verify ownership in the same query.
     contract = await db.contracts.find_one({
+        **NOT_VOIDED,
         "contract_id": contract_id,
         "user_id": user_id,
     })
@@ -87,6 +89,7 @@ async def get_contract_analyses(
 
     cursor = (
         db.analyses.find({
+            **NOT_VOIDED,
             "contract_id": contract_id,
             "user_id": user_id,
         })
@@ -159,7 +162,7 @@ async def get_user_analysis_reports(
 
     db = get_database()
 
-    query: dict = {"user_id": user_id}
+    query: dict = {**NOT_VOIDED, "user_id": user_id}
 
     if status_filter:
         query["status"] = {"$in": REPORT_STATUS_FILTERS[status_filter]}
@@ -179,7 +182,7 @@ async def get_user_analysis_reports(
 
     if contract_ids:
         contracts = await db.contracts.find(
-            {"contract_id": {"$in": contract_ids}, "user_id": user_id},
+            {**NOT_VOIDED, "contract_id": {"$in": contract_ids}, "user_id": user_id},
             {"_id": 0, "contract_id": 1, "original_filename": 1},
         ).to_list(length=len(contract_ids))
 
@@ -210,6 +213,7 @@ async def get_analysis_by_id(
     db = get_database()
 
     analysis = await db.analyses.find_one({
+        **NOT_VOIDED,
         "analysis_id": analysis_id,
         "user_id": user_id,
     })

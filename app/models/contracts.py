@@ -36,6 +36,11 @@ def create_contract_document(
 
         "status": "uploaded",
 
+        # Soft delete: True once the user deletes the contract.
+        "voided": False,
+
+        "voided_at": None,
+
         "extraction": {
             "status": "pending",
             "text": None,

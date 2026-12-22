@@ -1,5 +1,6 @@
 
 from app.db.session import get_database
+from app.db.soft_delete import NOT_VOIDED
 
 
 async def get_contract_extraction(
@@ -13,6 +14,7 @@ async def get_contract_extraction(
 
     # 1. Find the contract and verify ownership.
     contract = await db.contracts.find_one({
+        **NOT_VOIDED,
         "contract_id": contract_id,
         "user_id": user_id
     })

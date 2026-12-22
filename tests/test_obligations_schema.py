@@ -209,3 +209,87 @@ def test_obligations_response_rejects_negative_total():
             total_obligations=-1,
             obligations=[],
         )
+
+
+# ---------- Dateless "fixed" deadlines are repaired, not rejected ----------
+
+def test_recurring_deadline_marked_fixed_becomes_relative():
+    """Analysis bd961890 failed on this: a monthly report labelled
+    fixed_date with no date failed the whole batch three times."""
+
+    obligation = ObligationExtractionItem(
+        **make_obligation(
+            title="Issue Monthly Service Report",
+            deadline_type="fixed_date",
+            deadline_expression="By the 5th Business Day of each month",
+            deadline_date=None,
+        )
+    )
+
+    assert obligation.deadline_type == "relative"
+    assert obligation.deadline_date is None
+    assert obligation.deadline_expression == (
+        "By the 5th Business Day of each month"
+    )
+
+
+def test_fixed_deadline_without_date_or_wording_is_not_specified():
+    obligation = ObligationExtractionItem(
+        **make_obligation(
+            deadline_type="fixed_date",
+            deadline_expression=None,
+        )
+    )
+
+    assert obligation.deadline_type == "not_specified"
+    assert obligation.deadline_date is None
+
+
+def test_one_dateless_fixed_deadline_does_not_fail_the_batch():
+    result = ObligationExtractionResult(
+        obligations=[
+            make_obligation(),
+            make_obligation(
+                deadline_type="fixed_date",
+                deadline_expression="Monthly",
+                deadline_date=None,
+            ),
+        ]
+    )
+
+    assert [o.deadline_type for o in result.obligations] == [
+        "relative", "relative",
+    ]
+
+
+@pytest.mark.parametrize("written", [
+    "1 January 2027", "1st January 2027", "January 1, 2027", "1 Jan 2027",
+])
+def test_written_deadline_dates_are_accepted(written):
+    obligation = ObligationExtractionItem(
+        **make_obligation(
+            deadline_type="fixed_date",
+            deadline_expression="On or before " + written,
+            deadline_date=written,
+        )
+    )
+
+    assert obligation.deadline_type == "fixed_date"
+    assert obligation.deadline_date == date(2027, 1, 1)
+
+
+def test_ambiguous_numeric_deadline_date_is_still_rejected():
+    with pytest.raises(ValidationError):
+        ObligationExtractionItem(
+            **make_obligation(
+                deadline_type="fixed_date",
+                deadline_date="01/02/2027",
+            )
+        )
+
+
+def test_relative_deadline_with_a_calculated_date_is_still_rejected():
+    with pytest.raises(ValidationError):
+        ObligationExtractionItem(
+            **make_obligation(deadline_date=date(2027, 2, 1))
+        )

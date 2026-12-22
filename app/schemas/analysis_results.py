@@ -692,6 +692,16 @@ class ObligationsSummary(StrictBaseModel):
     total_batches: int = Field(ge=0)
 
 
+class LifecycleSummary(StrictBaseModel):
+    """
+    Counts from the lifecycle stage. The records themselves
+    live in the contract_lifecycle collection.
+    """
+
+    total_records: int = Field(ge=0)
+    total_batches: int = Field(ge=0)
+
+
 class AnalysisResult(StrictBaseModel):
     """
     Complete, validated result returned by the analysis pipeline.
@@ -721,6 +731,10 @@ class AnalysisResult(StrictBaseModel):
     # Optional: analyses completed before obligations existed
     # have no summary.
     obligations_summary: ObligationsSummary | None = None
+
+    # Optional: analyses completed before the lifecycle stage existed
+    # have no summary.
+    lifecycle_summary: LifecycleSummary | None = None
 
 
 class UnderstandingBatchResult(StrictBaseModel):

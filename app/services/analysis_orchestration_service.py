@@ -48,6 +48,10 @@ from app.services.obligations_service import (
     extract_and_store_contract_obligations,
 )
 
+from app.services.lifecycle_service import (
+    extract_and_store_contract_lifecycle,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -90,7 +94,7 @@ async def update_analysis_progress(
                     "current_stage": current_stage,
                     "stage_label": stage_label,
                     "completed_stages": completed_stages,
-                    "total_stages": 7,
+                    "total_stages": 8,
                     "percentage": percentage,
                     "failed_stage": failed_stage,
                 },
@@ -160,7 +164,7 @@ async def run_contract_analysis(
                     "current_stage": "contract_verification",
                     "stage_label": "Verifying contract and extraction",
                     "completed_stages": 0,
-                    "total_stages": 7,
+                    "total_stages": 8,
                     "percentage": 10,
                     "failed_stage": None,
                 },
@@ -496,7 +500,36 @@ async def run_contract_analysis(
         )
 
         # --------------------------------------------------
-        # 10. Assemble the final analysis result
+        # 10. Extract and persist the contract lifecycle
+        # --------------------------------------------------
+
+        stage = "lifecycle_extraction"
+
+        await update_analysis_progress(
+            db=db,
+            analysis_id=analysis_id,
+            user_id=user_id,
+            current_stage=stage,
+            stage_label="Extracting contract dates, renewal and termination",
+            completed_stages=7,
+            percentage=96,
+        )
+
+        lifecycle_result = await extract_and_store_contract_lifecycle(
+            contract_id=analysis["contract_id"],
+            analysis_id=analysis_id,
+            user_id=user_id,
+            expected_extraction_id=analysis["extraction_id"],
+        )
+
+        logger.info(
+            "Lifecycle extraction completed for analysis %s: %s records",
+            analysis_id,
+            lifecycle_result["total_records"],
+        )
+
+        # --------------------------------------------------
+        # 11. Assemble the final analysis result
         # --------------------------------------------------
 
         result = {
@@ -537,10 +570,15 @@ async def run_contract_analysis(
                 ],
                 "total_batches": obligation_result["total_batches"],
             },
+
+            "lifecycle_summary": {
+                "total_records": lifecycle_result["total_records"],
+                "total_batches": lifecycle_result["total_batches"],
+            },
         }
 
         # --------------------------------------------------
-        # 11. Persist the completed analysis
+        # 12. Persist the completed analysis
         # --------------------------------------------------
 
         completed_at = datetime.now(timezone.utc)
@@ -558,13 +596,16 @@ async def run_contract_analysis(
                     "error": None,
                     "updated_at": completed_at,
                     "completed_at": completed_at,
+                    # Tabs the user has opened; the rest show a badge.
+                    "seen_tabs": [],
                     "progress": {
                         "current_stage": "completed",
                         "stage_label": "Analysis completed",
-                        "completed_stages": 7,
-                        "total_stages": 7,
+                        "completed_stages": 8,
+                        "total_stages": 8,
                         "percentage": 100,
                         "failed_stage": None,
+                        
                     },
                 }
             },

@@ -23,6 +23,9 @@ def _matches(document: dict, query: dict) -> bool:
         if isinstance(expected, dict) and "$in" in expected:
             if value not in expected["$in"]:
                 return False
+        elif isinstance(expected, dict) and "$ne" in expected:
+            if value == expected["$ne"]:
+                return False
         elif value != expected:
             return False
     return True

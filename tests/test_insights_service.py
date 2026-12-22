@@ -371,6 +371,20 @@ async def test_dashboard_obligation_figures(db):
 
 
 @pytest.mark.anyio
+async def test_dashboard_counts_open_deadlines_per_week(db):
+    weeks = (
+        await service.get_dashboard(user_id="user-001", today=TODAY)
+    )["deadline_weeks"]
+
+    assert len(weeks) == 12
+    assert weeks[0] == {"start": TODAY, "end": date(2026, 12, 19), "count": 2}
+    assert weeks[11]["end"] == date(2027, 3, 6)
+    # Today and day 6 fall in week 1, day 20 in week 3. Overdue,
+    # completed, undated and far-off deadlines are left out.
+    assert [week["count"] for week in weeks] == [2, 0, 1] + [0] * 9
+
+
+@pytest.mark.anyio
 async def test_dashboard_lists_next_deadlines_and_recent_reports(db):
     result = await service.get_dashboard(user_id="user-001", today=TODAY)
 
@@ -442,3 +456,316 @@ def test_deadlines_endpoint_rejects_invalid_parameters(signed_in, query):
 @pytest.mark.parametrize("path", ["/api/v1/dashboard", "/api/v1/deadlines"])
 def test_insights_require_authentication(path):
     assert client.get(path).status_code == 401
+
+
+# ---------------------------------------------------------
+# Risks across contracts
+# ---------------------------------------------------------
+
+def risk(index, title, level, score, category="Payment"):
+    return {
+        "risk_index": index,
+        "title": title,
+        "category": category,
+        "description": "A description of the risk.",
+        "why_it_is_a_risk": "It could cost money.",
+        "potential_consequences": ["Late fees"],
+        "affected_party": "Acme",
+        "likelihood": 3,
+        "impact": 3,
+        "risk_score": score,
+        "risk_level": level,
+        "evidence": [],
+        "related_clause_assessments": [],
+        "consistency_issues": [],
+    }
+
+
+def give_risks(db, analysis_id, entries):
+    for item in db.analyses.documents:
+        if item["analysis_id"] == analysis_id:
+            item["result"]["risk_register"] = {"entries": entries}
+
+
+@pytest.fixture
+def risk_db(db):
+    # a1 is an older report of c1 and x1 belongs to another user.
+    give_risks(db, "a1", [risk(0, "Stale", "critical", 25)])
+    give_risks(db, "a2", [
+        risk(0, "Uncapped liability", "critical", 20, "Liability"),
+        risk(1, "Late payment fees", "moderate", 9),
+        risk(2, "Auto renewal", "high", 16, "Term"),
+    ])
+    give_risks(db, "a3", [
+        risk(0, "Broad confidentiality", "high", 16, "liability"),
+        risk(1, "Short notice", "low", 3, "Term"),
+    ])
+    give_risks(db, "x1", [risk(0, "Not yours", "critical", 25)])
+    return db
+
+
+def risk_titles(result):
+    return [item["title"] for item in result["risks"]]
+
+
+@pytest.mark.anyio
+async def test_risks_are_listed_contract_by_contract_highest_score_first(risk_db):
+    result = await service.get_risks(user_id="user-001")
+
+    assert risk_titles(result) == [
+        # msa.pdf (latest report a2)
+        "Uncapped liability",
+        "Auto renewal",
+        "Late payment fees",
+        # nda.docx (a3)
+        "Broad confidentiality",
+        "Short notice",
+    ]
+    assert result["contracts"] == [
+        {"contract_id": "c1", "analysis_id": "a2", "contract_filename": "msa.pdf", "count": 3},
+        {"contract_id": "c2", "analysis_id": "a3", "contract_filename": "nda.docx", "count": 2},
+    ]
+    assert result["total"] == 5
+    first = result["risks"][0]
+    assert first["contract_id"] == "c1"
+    assert first["analysis_id"] == "a2"
+    assert first["contract_filename"] == "msa.pdf"
+
+
+@pytest.mark.anyio
+async def test_risk_level_filter_keeps_counts_for_every_level(risk_db):
+    result = await service.get_risks(user_id="user-001", level="high")
+
+    assert risk_titles(result) == ["Auto renewal", "Broad confidentiality"]
+    assert result["counts"] == {
+        "all": 5, "critical": 1, "high": 2, "moderate": 1, "low": 1,
+    }
+    assert result["categories"] == [
+        {"name": "liability", "count": 1},
+        {"name": "Term", "count": 1},
+    ]
+
+
+@pytest.mark.anyio
+async def test_risk_category_filter_ignores_case(risk_db):
+    result = await service.get_risks(user_id="user-001", category="LIABILITY")
+
+    assert risk_titles(result) == ["Uncapped liability", "Broad confidentiality"]
+    assert result["total"] == 2
+
+
+@pytest.mark.anyio
+async def test_risks_paginate(risk_db):
+    first = await service.get_risks(user_id="user-001", limit=2)
+    second = await service.get_risks(user_id="user-001", skip=2, limit=2)
+    third = await service.get_risks(user_id="user-001", skip=4, limit=2)
+
+    combined = risk_titles(first) + risk_titles(second) + risk_titles(third)
+    assert len(combined) == len(set(combined)) == 5
+    assert first["total"] == 5
+
+
+@pytest.mark.anyio
+async def test_risks_of_deleted_contracts_are_hidden(risk_db):
+    risk_db.contracts.documents[:] = [
+        item for item in risk_db.contracts.documents if item["contract_id"] != "c2"
+    ]
+
+    result = await service.get_risks(user_id="user-001")
+
+    assert {item["contract_id"] for item in result["risks"]} == {"c1"}
+    assert result["counts"]["all"] == 3
+
+
+@pytest.mark.anyio
+async def test_user_without_reports_has_no_risks(risk_db):
+    result = await service.get_risks(user_id="nobody")
+
+    assert result["risks"] == []
+    assert result["counts"]["all"] == 0
+    assert result["categories"] == []
+
+
+# ---------------------------------------------------------
+# Obligations across contracts
+# ---------------------------------------------------------
+
+def obligation_ids(result):
+    return {item["obligation_id"] for item in result["obligations"]}
+
+
+@pytest.mark.anyio
+async def test_open_obligations_from_latest_reports(db):
+    result = await service.list_all_obligations(user_id="user-001", today=TODAY)
+
+    assert obligation_ids(result) == {
+        "o-overdue", "o-today", "o-week", "o-month", "o-later",
+        "o-relative", "o-none", "o-flagged",
+    }
+    assert result["counts"] == {
+        "open": 8, "pending": 7, "overdue": 1,
+        "completed": 1, "waived": 0, "all": 9,
+    }
+    assert result["types"] == [
+        {"name": "payment", "count": 7},
+        {"name": "reporting", "count": 1},
+    ]
+
+
+@pytest.mark.anyio
+async def test_obligation_items_carry_contract_and_due_information(db):
+    result = await service.list_all_obligations(
+        user_id="user-001", status="all", today=TODAY, limit=100,
+    )
+    item = next(
+        entry for entry in result["obligations"]
+        if entry["obligation_id"] == "o-overdue"
+    )
+
+    assert item["contract_filename"] == "msa.pdf"
+    assert item["days_remaining"] == -3
+    assert item["is_overdue"] is True
+    assert "_id" not in item and "fingerprint" not in item
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "status, expected",
+    [
+        ("completed", {"o-done"}),
+        ("overdue", {"o-flagged"}),
+        ("waived", set()),
+    ],
+)
+async def test_obligation_status_filter(db, status, expected):
+    result = await service.list_all_obligations(user_id="user-001", status=status)
+
+    assert obligation_ids(result) == expected
+    assert result["counts"]["all"] == 9
+
+
+@pytest.mark.anyio
+async def test_obligation_type_filter(db):
+    result = await service.list_all_obligations(
+        user_id="user-001", obligation_type="reporting",
+    )
+
+    assert obligation_ids(result) == {"o-week"}
+    assert result["total"] == 1
+    # Type counts still cover every type in the status tab.
+    assert {item["name"] for item in result["types"]} == {"payment", "reporting"}
+
+
+@pytest.mark.anyio
+async def test_obligations_paginate_without_repeats(db):
+    pages = [
+        await service.list_all_obligations(
+            user_id="user-001", status="all", skip=skip, limit=4,
+        )
+        for skip in (0, 4, 8)
+    ]
+    seen = [item["obligation_id"] for page in pages for item in page["obligations"]]
+
+    assert len(seen) == len(set(seen)) == 9
+
+
+@pytest.mark.anyio
+async def test_obligations_of_one_contract_are_listed_together(db):
+    result = await service.list_all_obligations(
+        user_id="user-001", status="all", limit=100,
+    )
+    contracts = [item["contract_id"] for item in result["obligations"]]
+
+    # Each contract appears as one unbroken run.
+    runs = [cid for i, cid in enumerate(contracts) if i == 0 or cid != contracts[i - 1]]
+    assert len(runs) == len(set(runs)) == 2
+
+
+@pytest.mark.anyio
+async def test_obligations_of_deleted_contracts_are_hidden(db):
+    db.contracts.documents[:] = [
+        item for item in db.contracts.documents if item["contract_id"] != "c2"
+    ]
+
+    result = await service.list_all_obligations(user_id="user-001", status="all")
+
+    assert {item["contract_id"] for item in result["obligations"]} == {"c1"}
+
+
+def test_risks_endpoint(risk_db, signed_in):
+    response = signed_in.get("/api/v1/risks?level=critical")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert [item["title"] for item in data["risks"]] == ["Uncapped liability"]
+    assert data["counts"]["all"] == 5
+
+
+def test_obligations_endpoint(db, signed_in):
+    response = signed_in.get(
+        "/api/v1/obligations?status=open&type=reporting&today=2026-12-13"
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert [item["obligation_id"] for item in data["obligations"]] == ["o-week"]
+    assert data["counts"]["open"] == 8
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/risks?level=severe",
+        "/api/v1/risks?limit=0",
+        "/api/v1/obligations?status=done",
+        "/api/v1/obligations?type=gardening",
+        "/api/v1/obligations?limit=101",
+    ],
+)
+def test_list_endpoints_reject_invalid_parameters(signed_in, path):
+    assert signed_in.get(path).status_code == 422
+
+
+@pytest.mark.parametrize("path", ["/api/v1/risks", "/api/v1/obligations"])
+def test_risk_and_obligation_lists_require_authentication(path):
+    assert client.get(path).status_code == 401
+
+
+@pytest.mark.anyio
+async def test_contract_totals_cover_every_page_and_follow_filters(risk_db):
+    result = await service.get_risks(user_id="user-001", level="high", limit=1)
+
+    assert len(result["risks"]) == 1
+    assert [(item["contract_id"], item["count"]) for item in result["contracts"]] == [
+        ("c1", 1), ("c2", 1),
+    ]
+
+
+@pytest.mark.anyio
+async def test_obligations_are_listed_contract_by_contract_soonest_first(db):
+    result = await service.list_all_obligations(
+        user_id="user-001", status="all", today=TODAY, limit=100,
+    )
+
+    assert [item["obligation_id"] for item in result["obligations"]] == [
+        # msa.pdf: dated soonest first, then the undated one
+        "o-overdue", "o-today", "o-week", "o-relative",
+        # nda.docx
+        "o-done", "o-month", "o-flagged", "o-later", "o-none",
+    ]
+    assert [(item["contract_filename"], item["count"]) for item in result["contracts"]] == [
+        ("msa.pdf", 4), ("nda.docx", 5),
+    ]
+    assert result["total"] == 9
+
+
+@pytest.mark.anyio
+async def test_contracts_with_deleted_names_come_last(risk_db):
+    # Name missing (contract deleted mid-way) must not break the order.
+    for item in risk_db.contracts.documents:
+        if item["contract_id"] == "c1":
+            item["original_filename"] = None
+
+    result = await service.get_risks(user_id="user-001")
+
+    assert [item["contract_id"] for item in result["contracts"]] == ["c2", "c1"]

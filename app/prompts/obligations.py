@@ -59,12 +59,19 @@ Use relative when the deadline depends on an event or
 period, for example:
 "within 30 days of receiving an invoice".
 
+Recurring deadlines are relative, not fixed_date, because
+they name no single calendar date, for example:
+"by the 5th Business Day of each month",
+"within 10 days after the end of each quarter".
+
 Use not_specified when no identifiable deadline is stated.
 
 Preserve the original deadline wording in deadline_expression.
 
 Populate deadline_date only for an explicitly stated
-calendar deadline, formatted YYYY-MM-DD.
+calendar deadline, formatted YYYY-MM-DD
+(write "1 January 2027" as 2027-01-01).
+If you cannot give deadline_date, do not use fixed_date.
 
 NEVER calculate a calendar date from a relative deadline.
 

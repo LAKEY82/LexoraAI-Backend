@@ -200,6 +200,7 @@ async def retrieve_analysis(
             created_at=analysis["created_at"],
             completed_at=analysis.get("completed_at"),
             progress=analysis.get("progress") or {},
+            seen_tabs=analysis.get("seen_tabs"),
         )
 
     except AnalysisNotFoundError as exc:

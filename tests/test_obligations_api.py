@@ -588,6 +588,7 @@ def test_manual_obligations_extraction(
     assert len(data["obligations"]) == 1
 
     fake_database.analyses.find_one.assert_awaited_once_with({
+        "voided": {"$ne": True},
         "analysis_id": "analysis-001",
         "user_id": "user-001",
     })

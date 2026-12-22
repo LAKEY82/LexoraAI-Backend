@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel
 
 
@@ -26,3 +28,25 @@ class ContractListResponse(BaseModel):
     limit: int
 
     skip: int
+
+
+class ContractVoidedCounts(BaseModel):
+
+    analyses: int
+
+    obligations: int
+
+    lifecycle_records: int
+
+
+class ContractDeleteResponse(BaseModel):
+
+    contract_id: str
+
+    original_filename: str
+
+    voided: bool
+
+    voided_at: datetime
+
+    voided_records: ContractVoidedCounts

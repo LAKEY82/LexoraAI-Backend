@@ -112,6 +112,7 @@ async def test_create_analysis_successfully(mock_database):
     assert result["status"] == "queued"
 
     mock_database.contracts.find_one.assert_awaited_once_with({
+        "voided": {"$ne": True},
         "contract_id": "contract-123",
         "user_id": "user-123",
     })

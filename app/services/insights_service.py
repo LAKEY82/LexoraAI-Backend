@@ -12,10 +12,15 @@ from typing import Literal
 from app.db.session import get_database
 from app.services.analysis_service import get_user_analysis_reports
 from app.services.obligations_service import serialize_obligation_document
+from app.db.soft_delete import NOT_VOIDED
 
 
 DeadlineView = Literal["overdue", "next_7", "next_30", "next_90", "later", "all"]
 DeadlineKind = Literal["dated", "relative"]
+RiskLevelFilter = Literal["all", "critical", "high", "moderate", "low"]
+ObligationStatusFilter = Literal[
+    "open", "pending", "overdue", "completed", "waived", "all"
+]
 
 OPEN_STATUSES = ["pending", "overdue"]
 RISK_LEVELS = ["critical", "high", "moderate", "low"]
@@ -37,7 +42,7 @@ async def get_latest_completed_analyses(db, user_id: str) -> dict[str, dict]:
 
     analyses = await (
         db.analyses.find(
-            {"user_id": user_id, "status": "completed"},
+            {**NOT_VOIDED, "user_id": user_id, "status": "completed"},
             _LATEST_PROJECTION,
         )
         .sort([("created_at", -1), ("analysis_id", 1)])
@@ -56,7 +61,7 @@ async def _contract_filenames(db, user_id: str, contract_ids) -> dict[str, str]:
         return {}
 
     contracts = await db.contracts.find(
-        {"contract_id": {"$in": ids}, "user_id": user_id},
+        {**NOT_VOIDED, "contract_id": {"$in": ids}, "user_id": user_id},
         {"_id": 0, "contract_id": 1, "original_filename": 1},
     ).to_list(length=len(ids))
 
@@ -192,6 +197,9 @@ async def get_deadlines(
     }
 
 
+DEADLINE_WEEKS = 12
+
+
 async def get_dashboard(user_id: str, today: date | None = None) -> dict:
     """Headline figures across every contract the user owns."""
 
@@ -200,7 +208,7 @@ async def get_dashboard(user_id: str, today: date | None = None) -> dict:
 
     # Contracts
     contracts = await db.contracts.find(
-        {"user_id": user_id},
+        {**NOT_VOIDED, "user_id": user_id},
         {"_id": 0, "contract_id": 1, "original_filename": 1, "status": 1},
     ).to_list(length=None)
     filenames = {item["contract_id"]: item.get("original_filename") for item in contracts}
@@ -216,15 +224,15 @@ async def get_dashboard(user_id: str, today: date | None = None) -> dict:
 
     # Analyses
     analysis_counts = {
-        "total": await db.analyses.count_documents({"user_id": user_id}),
+        "total": await db.analyses.count_documents({**NOT_VOIDED, "user_id": user_id}),
         "completed": await db.analyses.count_documents(
-            {"user_id": user_id, "status": "completed"}
+            {**NOT_VOIDED, "user_id": user_id, "status": "completed"}
         ),
         "in_progress": await db.analyses.count_documents(
-            {"user_id": user_id, "status": {"$in": ["queued", "processing"]}}
+            {**NOT_VOIDED, "user_id": user_id, "status": {"$in": ["queued", "processing"]}}
         ),
         "failed": await db.analyses.count_documents(
-            {"user_id": user_id, "status": "failed"}
+            {**NOT_VOIDED, "user_id": user_id, "status": "failed"}
         ),
     }
 
@@ -279,6 +287,8 @@ async def get_dashboard(user_id: str, today: date | None = None) -> dict:
     by_status = {"pending": 0, "completed": 0, "overdue": 0, "waived": 0}
     by_type: dict[str, int] = {}
     overdue = due_7 = due_30 = relative = 0
+    # Open dated deadlines per 7-day window, starting today.
+    weeks = [0] * DEADLINE_WEEKS
 
     for item in obligations:
         status = item.get("status", "pending")
@@ -296,6 +306,8 @@ async def get_dashboard(user_id: str, today: date | None = None) -> dict:
         elif days is not None:
             due_7 += days <= 7
             due_30 += days <= 30
+            if days // 7 < DEADLINE_WEEKS:
+                weeks[days // 7] += 1
 
     upcoming = await get_deadlines(
         user_id=user_id, view="all", kind="dated", limit=5, today=today,
@@ -326,6 +338,211 @@ async def get_dashboard(user_id: str, today: date | None = None) -> dict:
             "due_next_30": due_30,
             "relative_deadlines": relative,
         },
+        "deadline_weeks": [
+            {
+                "start": today + timedelta(days=7 * index),
+                "end": today + timedelta(days=7 * index + 6),
+                "count": count,
+            }
+            for index, count in enumerate(weeks)
+        ],
         "upcoming_deadlines": upcoming["deadlines"],
         "recent_reports": recent["reports"],
+    }
+
+
+async def _latest_for_existing_contracts(db, user_id: str) -> tuple[dict, dict]:
+    """Latest completed analysis per contract, skipping deleted contracts."""
+
+    latest = await get_latest_completed_analyses(db, user_id)
+    filenames = await _contract_filenames(db, user_id, latest.keys())
+    latest = {cid: item for cid, item in latest.items() if cid in filenames}
+    return latest, filenames
+
+
+async def get_risks(
+    user_id: str,
+    level: RiskLevelFilter = "all",
+    category: str | None = None,
+    skip: int = 0,
+    limit: int = 20,
+) -> dict:
+    """
+    Every risk in each contract's latest completed report, highest
+    score first. Counts per level ignore the level filter, so every
+    tab can show its own count; category counts follow the level.
+    """
+
+    db = get_database()
+    latest, filenames = await _latest_for_existing_contracts(db, user_id)
+    analysis_ids = [item["analysis_id"] for item in latest.values()]
+
+    entries: list[dict] = []
+    if analysis_ids:
+        documents = await db.analyses.find(
+            {"user_id": user_id, "analysis_id": {"$in": analysis_ids}},
+            {
+                "_id": 0,
+                "analysis_id": 1,
+                "contract_id": 1,
+                "result.risk_register.entries": 1,
+            },
+        ).to_list(length=None)
+
+        for document in documents:
+            register = (document.get("result") or {}).get("risk_register") or {}
+            for entry in register.get("entries") or []:
+                entries.append({
+                    **entry,
+                    "analysis_id": document["analysis_id"],
+                    "contract_id": document["contract_id"],
+                    "contract_filename": filenames.get(document["contract_id"]),
+                })
+
+    counts = {name: 0 for name in ("all", *RISK_LEVELS)}
+    for entry in entries:
+        counts["all"] += 1
+        if entry.get("risk_level") in counts:
+            counts[entry["risk_level"]] += 1
+
+    in_level = [
+        entry for entry in entries
+        if level == "all" or entry.get("risk_level") == level
+    ]
+
+    categories: dict[str, int] = {}
+    for entry in in_level:
+        name = entry.get("category") or "Other"
+        categories[name] = categories.get(name, 0) + 1
+
+    wanted = (category or "").strip().casefold()
+    matching = [
+        entry for entry in in_level
+        if not wanted or (entry.get("category") or "Other").casefold() == wanted
+    ]
+    # Contract by contract, then the highest score first within each.
+    matching.sort(key=lambda entry: (
+        *_contract_sort_key(entry.get("contract_filename"), entry["contract_id"]),
+        -(entry.get("risk_score") or 0),
+        _RISK_RANK.get(entry.get("risk_level"), len(RISK_LEVELS)),
+        entry.get("risk_index", 0),
+    ))
+
+    return {
+        "total": len(matching),
+        "skip": skip,
+        "limit": limit,
+        "counts": counts,
+        "categories": [
+            {"name": name, "count": count}
+            for name, count in sorted(
+                categories.items(), key=lambda pair: (-pair[1], pair[0].casefold())
+            )
+        ],
+        "contracts": _contract_summary(matching, filenames),
+        "risks": matching[skip:skip + limit],
+    }
+
+
+def _contract_sort_key(filename: str | None, contract_id: str) -> tuple:
+    """Contracts in alphabetical order; deleted ones (no name) last."""
+
+    return (filename is None, (filename or "").casefold(), contract_id)
+
+
+def _contract_summary(items: list[dict], filenames: dict) -> list[dict]:
+    """One entry per contract, in the order the items are listed."""
+
+    summary: dict[str, dict] = {}
+    for item in items:
+        entry = summary.setdefault(item["contract_id"], {
+            "contract_id": item["contract_id"],
+            "analysis_id": item["analysis_id"],
+            "contract_filename": filenames.get(item["contract_id"]),
+            "count": 0,
+        })
+        entry["count"] += 1
+    return list(summary.values())
+
+
+def _status_condition(status: ObligationStatusFilter):
+    if status == "open":
+        return {"$in": OPEN_STATUSES}
+    if status == "all":
+        return None
+    return status
+
+
+async def list_all_obligations(
+    user_id: str,
+    status: ObligationStatusFilter = "open",
+    obligation_type: str | None = None,
+    skip: int = 0,
+    limit: int = 20,
+    today: date | None = None,
+) -> dict:
+    """
+    Obligations in each contract's latest completed report. Status
+    counts ignore the status filter; type counts follow it.
+    """
+
+    db = get_database()
+    today = today or date.today()
+    latest, filenames = await _latest_for_existing_contracts(db, user_id)
+    analysis_ids = [item["analysis_id"] for item in latest.values()]
+
+    names = ("open", "pending", "overdue", "completed", "waived", "all")
+    counts = {name: 0 for name in names}
+    types: dict[str, int] = {}
+    documents: list[dict] = []
+    total = 0
+
+    if analysis_ids:
+        base = _base_obligation_query(user_id, analysis_ids)
+        for name in names:
+            condition = _status_condition(name)
+            query = {**base, "status": condition} if condition else dict(base)
+            counts[name] = await db.contract_obligations.count_documents(query)
+
+        condition = _status_condition(status)
+        in_status = {**base, "status": condition} if condition else dict(base)
+
+        for item in await db.contract_obligations.find(
+            in_status, {"_id": 0, "obligation_type": 1}
+        ).to_list(length=None):
+            kind = item.get("obligation_type") or "other"
+            types[kind] = types.get(kind, 0) + 1
+
+        query = dict(in_status)
+        if obligation_type:
+            query["obligation_type"] = obligation_type
+
+        # MongoDB cannot sort by the contract's name, so sort here:
+        # contract by contract, then soonest deadline first within each
+        # (dated ones by date, then the rest by title).
+        documents = await db.contract_obligations.find(query).to_list(length=None)
+        documents.sort(key=lambda item: (
+            *_contract_sort_key(filenames.get(item["contract_id"]), item["contract_id"]),
+            item.get("deadline_date") is None,
+            item.get("deadline_date") or "",
+            (item.get("title") or "").casefold(),
+            item["obligation_id"],
+        ))
+        total = len(documents)
+
+    return {
+        "today": today,
+        "total": total,
+        "skip": skip,
+        "limit": limit,
+        "counts": counts,
+        "types": [
+            {"name": name, "count": count}
+            for name, count in sorted(types.items(), key=lambda pair: (-pair[1], pair[0]))
+        ],
+        "contracts": _contract_summary(documents, filenames),
+        "obligations": [
+            _deadline_item(item, filenames, today)
+            for item in documents[skip:skip + limit]
+        ],
     }

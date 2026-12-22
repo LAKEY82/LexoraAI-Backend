@@ -3,12 +3,22 @@ from datetime import date
 from fastapi import APIRouter, Depends, Query
 
 from app.api.dependencies import get_current_user
-from app.schemas.insights import Dashboard, DeadlineList
+from app.schemas.insights import (
+    Dashboard,
+    DeadlineList,
+    ObligationOverview,
+    RiskList,
+)
+from app.schemas.obligations import ObligationType
 from app.services.insights_service import (
     DeadlineKind,
     DeadlineView,
+    ObligationStatusFilter,
+    RiskLevelFilter,
     get_dashboard,
     get_deadlines,
+    get_risks,
+    list_all_obligations,
 )
 
 
@@ -50,6 +60,52 @@ async def list_deadlines(
         view=view,
         kind=kind,
         include_closed=include_closed,
+        skip=skip,
+        limit=limit,
+        today=today,
+    )
+
+
+@router.get("/risks", response_model=RiskList)
+async def list_risks(
+    level: RiskLevelFilter = "all",
+    category: str | None = Query(default=None, max_length=200),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Risks across all of the user's contracts, highest score first,
+    taken from each contract's latest completed analysis.
+    """
+
+    return await get_risks(
+        user_id=current_user["user_id"],
+        level=level,
+        category=category,
+        skip=skip,
+        limit=limit,
+    )
+
+
+@router.get("/obligations", response_model=ObligationOverview)
+async def list_obligations(
+    obligation_status: ObligationStatusFilter = Query(default="open", alias="status"),
+    obligation_type: ObligationType | None = Query(default=None, alias="type"),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+    today: date | None = Query(default=None, description=TODAY_HELP),
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Obligations across all of the user's contracts, taken from each
+    contract's latest completed analysis. "open" means pending or overdue.
+    """
+
+    return await list_all_obligations(
+        user_id=current_user["user_id"],
+        status=obligation_status,
+        obligation_type=obligation_type,
         skip=skip,
         limit=limit,
         today=today,

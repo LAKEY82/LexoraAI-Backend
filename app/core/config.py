@@ -26,6 +26,17 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
+    # Google sign-in (Google Cloud Console > OAuth client > Web application).
+    # Off until both are set. The redirect address must match the one
+    # registered with Google exactly.
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_REDIRECT_URI: str = (
+        "http://localhost:8000/api/v1/auth/google/callback"
+    )
+    # Where the browser is sent back to after signing in with Google.
+    FRONTEND_URL: str = "http://localhost:3000"
+
     # Supabase (file storage): no default, so the app refuses to start if missing from .env
     SUPABASE_URL: str
     SUPABASE_SECRET_KEY: str  # server-side key: never send it to a browser or commit it

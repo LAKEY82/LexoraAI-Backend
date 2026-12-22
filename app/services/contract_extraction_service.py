@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 from app.db.session import get_database
 from app.core.supabase import get_supabase
 from app.services.extraction_service import extract_document_content
+from app.db.soft_delete import NOT_VOIDED
 
 
 def utc_now():
@@ -27,6 +28,7 @@ async def extract_contract_document(
 
     # 1. Find the contract and enforce ownership.
     contract = await db.contracts.find_one({
+        **NOT_VOIDED,
         "contract_id": contract_id,
         "user_id": user_id
     })

@@ -10,7 +10,8 @@ from fastapi import (
 
 from app.schemas.contract import (
     ContractUploadResponse,
-    ContractListResponse
+    ContractListResponse,
+    ContractDeleteResponse
 )
 
 from app.api.dependencies import get_current_user
@@ -21,7 +22,9 @@ from app.services.document_service import (
 )
 
 from app.services.contract_service import (
+    ContractInUseError,
     create_contract,
+    void_contract,
     list_contracts,
     count_contracts
 )
@@ -222,3 +225,39 @@ async def retrieve_contract_extraction(
         "skip": result["skip"],
         "limit": result["limit"]
     }
+
+
+# DELETE /api/v1/contracts/{contract_id}
+@router.delete(
+    "/{contract_id}",
+    response_model=ContractDeleteResponse
+)
+async def remove_contract(
+    contract_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Soft-delete a contract: it and its analyses, obligations and
+    lifecycle records are marked voided and hidden everywhere. The
+    stored file and data are kept.
+    """
+
+    try:
+        result = await void_contract(
+            contract_id=contract_id,
+            user_id=current_user["user_id"],
+        )
+
+    except ContractInUseError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error)
+        )
+
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Contract not found."
+        )
+
+    return result

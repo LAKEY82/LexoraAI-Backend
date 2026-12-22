@@ -35,6 +35,7 @@ from app.services.openrouter_service import (
     OpenRouterError,
     strip_schema_constraints,
 )
+from app.db.soft_delete import NOT_VOIDED
 
 
 logger = logging.getLogger(__name__)
@@ -465,6 +466,7 @@ async def extract_and_store_contract_obligations(
     db = get_database()
 
     analysis = await db.analyses.find_one({
+        **NOT_VOIDED,
         "analysis_id": analysis_id,
         "contract_id": contract_id,
         "user_id": user_id,
@@ -565,6 +567,7 @@ async def get_contract_obligations(
     db = get_database()
 
     contract = await db.contracts.find_one({
+        **NOT_VOIDED,
         "contract_id": contract_id,
         "user_id": user_id,
     })
@@ -617,6 +620,7 @@ async def get_analysis_obligations(
     db = get_database()
 
     analysis = await db.analyses.find_one({
+        **NOT_VOIDED,
         "analysis_id": analysis_id,
         "user_id": user_id,
     })
@@ -666,6 +670,7 @@ async def get_obligation_by_id(
     db = get_database()
 
     obligation = await db.contract_obligations.find_one({
+        **NOT_VOIDED,
         "obligation_id": obligation_id,
         "user_id": user_id,
     })

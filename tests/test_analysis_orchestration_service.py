@@ -4,8 +4,11 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from pydantic import TypeAdapter
 
 import app.services.analysis_orchestration_service as orchestration
+from app.schemas.analysis_results import AnalysisResult
+from app.services import lifecycle_service
 
 
 class FakeCollection:
@@ -150,6 +153,20 @@ def configure_successful_pipeline(
         }),
     )
 
+    monkeypatch.setattr(
+        orchestration,
+        "extract_and_store_contract_lifecycle",
+        AsyncMock(return_value={
+            "contract_id": "contract-001",
+            "analysis_id": "analysis-001",
+            "extraction_id": "extraction-001",
+            "total_batches": 1,
+            "total_extracted": 3,
+            "total_records": 3,
+            "records": [],
+        }),
+    )
+
 
 @pytest.mark.anyio
 async def test_run_contract_analysis_successfully(monkeypatch):
@@ -194,9 +211,9 @@ async def test_run_contract_analysis_successfully(monkeypatch):
         "total_obligations": 0,
         "total_batches": 1,
     }
-    # Verify seven-stage progress.
-    assert result["progress"]["completed_stages"] == 7
-    assert result["progress"]["total_stages"] == 7
+    # Verify eight-stage progress.
+    assert result["progress"]["completed_stages"] == 8
+    assert result["progress"]["total_stages"] == 8
 
 
 @pytest.mark.anyio
@@ -398,9 +415,9 @@ async def test_cross_batch_conflicts_are_merged_before_evidence_validation(
     assert result["result"]["conflict_report"]["total_conflicts"] == 1
     assert result["result"]["conflict_report"]["total_claims"] == 2
 
-    # Seven-stage progress is reported on completion.
-    assert result["progress"]["completed_stages"] == 7
-    assert result["progress"]["total_stages"] == 7
+    # Eight-stage progress is reported on completion.
+    assert result["progress"]["completed_stages"] == 8
+    assert result["progress"]["total_stages"] == 8
 
 @pytest.mark.anyio
 async def test_run_contract_analysis_extracts_obligations_automatically(
@@ -454,8 +471,8 @@ async def test_run_contract_analysis_extracts_obligations_automatically(
         "total_batches": 2,
     }
 
-    assert result["progress"]["completed_stages"] == 7
-    assert result["progress"]["total_stages"] == 7
+    assert result["progress"]["completed_stages"] == 8
+    assert result["progress"]["total_stages"] == 8
     assert result["progress"]["percentage"] == 100
 
 
@@ -501,4 +518,70 @@ async def test_run_contract_analysis_fails_when_obligations_extraction_fails(
 
     assert result["completed_at"] is None
 
-    obligations_mock.assert_awaited_once()    
+    obligations_mock.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_run_contract_analysis_saves_lifecycle_summary(monkeypatch):
+    analysis, contract = make_documents()
+    db = FakeDatabase(analysis, contract)
+
+    monkeypatch.setattr(orchestration, "get_database", lambda: db)
+    configure_successful_pipeline(monkeypatch)
+
+    result = await orchestration.run_contract_analysis(
+        analysis_id="analysis-001",
+        user_id="user-001",
+    )
+
+    assert result["status"] == "completed"
+    assert result["result"]["lifecycle_summary"] == {
+        "total_records": 3,
+        "total_batches": 1,
+    }
+
+    orchestration.extract_and_store_contract_lifecycle.assert_awaited_once_with(
+        contract_id="contract-001",
+        analysis_id="analysis-001",
+        user_id="user-001",
+        expected_extraction_id="extraction-001",
+    )
+
+    # The API schema forbids unknown keys, so it must accept the summary.
+    field = AnalysisResult.model_fields["lifecycle_summary"]
+    TypeAdapter(field.annotation).validate_python(
+        result["result"]["lifecycle_summary"]
+    )
+
+
+@pytest.mark.anyio
+async def test_failed_lifecycle_batch_marks_the_analysis_failed(monkeypatch):
+    analysis, contract = make_documents()
+    db = FakeDatabase(analysis, contract)
+
+    monkeypatch.setattr(orchestration, "get_database", lambda: db)
+    configure_successful_pipeline(monkeypatch)
+
+    # The real batch error, so its shape matches what is logged.
+    async def fail(**kwargs):
+        monkeypatch.setattr(
+            lifecycle_service,
+            "analyze_lifecycle_batch",
+            AsyncMock(side_effect=RuntimeError("Simulated failure")),
+        )
+        await lifecycle_service.extract_lifecycle_batches(
+            {"batches": [{"batch_index": 0}]}
+        )
+
+    monkeypatch.setattr(
+        orchestration, "extract_and_store_contract_lifecycle", fail
+    )
+
+    result = await orchestration.run_contract_analysis(
+        analysis_id="analysis-001",
+        user_id="user-001",
+    )
+
+    assert result["status"] == "failed"
+    assert result["progress"]["failed_stage"] == "lifecycle_extraction"
+    assert "lifecycle extraction" in result["error"]
